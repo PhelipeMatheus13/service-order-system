@@ -27,6 +27,8 @@ import {
     CreatePreApprovedServiceOrderInput,
     CreatePreApprovedQuoteItemAndComponentsInput,
     FinalizePreApprovedQuoteInput,
+    CreateServiceExecutionWithItemsInput,
+    ServiceExecutionWithItems,
 } from "../../../../src/modules/service-order/service-order.types.js";
 // (shared)
 import { getPrisma } from "../../../../src/shared/config/database.js";
@@ -3674,6 +3676,304 @@ describe("Service Order Service (Unit)", () => {
                 },
                 tx,
             );
+        });
+    });
+
+    describe("createServiceExecutionWithItems", () => {
+        const validInput: CreateServiceExecutionWithItemsInput = {
+            serviceOrderId: "uuid-service-order-123",
+            performedById: "uuid-user-123",
+            quoteItemIds: ["uuid-item-1", "uuid-item-2"],
+        };
+
+        const mockServiceOrderRecord = {
+            id: validInput.serviceOrderId,
+            customerId: "uuid-customer-123",
+            deviceId: "uuid-device-123",
+            reportedProblem: "Screen is cracked and touch is not responding.",
+            status: "AWAITING_MAINTENANCE",
+            createdById: "uuid-user-456",
+            cancelledAt: null,
+            cancelReason: null,
+            finishedAt: null,
+            createdAt: new Date(),
+            updatedAt: null,
+        } as ServiceOrderRecord;
+
+        const mockDecidedQuoteItems = [
+            { id: "uuid-item-1", decision: "APPROVED" },
+            { id: "uuid-item-2", decision: "APPROVED" },
+        ] as QuoteItemRecord[];
+
+        const mockExecution = {
+            id: "uuid-execution-123",
+            serviceOrderId: validInput.serviceOrderId,
+            performedById: validInput.performedById,
+            startedAt: new Date(),
+            completedAt: null,
+            executedItems: [
+                { 
+                    id: "uuid-executed-1",
+                    serviceExecutionId: "uuid-execution-123",
+                    quoteItemId: "uuid-item-1", 
+                    createdAt: new Date(), 
+                    completedAt: null 
+                },
+                { 
+                    id: "uuid-executed-2", 
+                    serviceExecutionId: "uuid-execution-123", 
+                    quoteItemId: "uuid-item-2", 
+                    createdAt: new Date(), 
+                    completedAt: null 
+                },
+            ],
+        } as ServiceExecutionWithItems;
+
+        const setupCreateExecutionMocks = () => {
+            const tx = {} as any;
+
+            vi.mocked(serviceOrderRepository.findById).mockResolvedValue(mockServiceOrderRecord);
+            vi.mocked(serviceOrderRepository.listDecidedQuoteItemsByServiceOrderId).mockResolvedValue(mockDecidedQuoteItems);
+            vi.mocked(getPrisma).mockReturnValue({
+                $transaction: vi.fn(async (callback) => callback(tx)),
+            } as any);
+            vi.mocked(serviceOrderRepository.lockServiceOrderIfInStatuses).mockResolvedValue("AWAITING_MAINTENANCE");
+            vi.mocked(serviceOrderRepository.createServiceExecutionWithItems).mockResolvedValue(mockExecution);
+            vi.mocked(serviceOrderRepository.updateServiceOrderStatus).mockResolvedValue(true);
+            vi.mocked(serviceOrderRepository.createServiceOrderStatusHistory).mockResolvedValue({
+                id: "uuid-history-123",
+                serviceOrderId: mockServiceOrderRecord.id,
+                fromStatus: "AWAITING_MAINTENANCE",
+                toStatus: "IN_MAINTENANCE",
+                changeSource: "USER",
+                changedById: validInput.performedById,
+                createdAt: new Date(),
+            });
+
+            return { tx };
+        };
+
+        it("should throw if serviceOrderRepository.findById fails", async () => {
+            const error = new Error("fake error");
+            vi.mocked(serviceOrderRepository.findById).mockRejectedValue(error);
+
+            await expect(serviceOrderService.createServiceExecutionWithItems(validInput))
+                .rejects.toThrow(error);
+
+            expect(serviceOrderRepository.listDecidedQuoteItemsByServiceOrderId).not.toHaveBeenCalled();
+        });
+
+        it("should throw NOT_FOUND if service order does not exist", async () => {
+            vi.mocked(serviceOrderRepository.findById).mockResolvedValue(null);
+
+            await expect(serviceOrderService.createServiceExecutionWithItems(validInput))
+                .rejects.toMatchObject({
+                    statusCode: 404,
+                    message: "Service order not found",
+                });
+
+            expect(serviceOrderRepository.listDecidedQuoteItemsByServiceOrderId).not.toHaveBeenCalled();
+        });
+
+        it("should throw CONFLICT if service order is not in a valid status", async () => {
+            vi.mocked(serviceOrderRepository.findById).mockResolvedValue({
+                ...mockServiceOrderRecord,
+                status: "AWAITING_QUOTE",
+            });
+
+            await expect(serviceOrderService.createServiceExecutionWithItems(validInput))
+                .rejects.toMatchObject({
+                    statusCode: 409,
+                    message: "Service order is not in a valid status for execution",
+                });
+
+            expect(serviceOrderRepository.listDecidedQuoteItemsByServiceOrderId).not.toHaveBeenCalled();
+        });
+
+        it("should throw CONFLICT with details.duplicateIds when the payload contains duplicate ids", async () => {
+            vi.mocked(serviceOrderRepository.findById).mockResolvedValue(mockServiceOrderRecord);
+
+            const duplicateInput: CreateServiceExecutionWithItemsInput = {
+                ...validInput,
+                quoteItemIds: ["uuid-item-1", "uuid-item-1"],
+            };
+
+            await expect(serviceOrderService.createServiceExecutionWithItems(duplicateInput))
+                .rejects.toMatchObject({
+                    statusCode: 409,
+                    message: "Payload contains duplicate quote item ids",
+                    details: { duplicateIds: ["uuid-item-1"] },
+                });
+
+            expect(serviceOrderRepository.listDecidedQuoteItemsByServiceOrderId).not.toHaveBeenCalled();
+        });
+
+        it("should throw CONFLICT if there are no decided quote items for the service order", async () => {
+            vi.mocked(serviceOrderRepository.findById).mockResolvedValue(mockServiceOrderRecord);
+            vi.mocked(serviceOrderRepository.listDecidedQuoteItemsByServiceOrderId).mockResolvedValue([]);
+
+            await expect(serviceOrderService.createServiceExecutionWithItems(validInput))
+                .rejects.toMatchObject({
+                    statusCode: 409,
+                    message: "No approved quote items available for execution",
+                });
+
+            expect(getPrisma).not.toHaveBeenCalled();
+        });
+
+        it("should throw CONFLICT with details.unknownIds when the payload contains unknown ids", async () => {
+            vi.mocked(serviceOrderRepository.findById).mockResolvedValue(mockServiceOrderRecord);
+            vi.mocked(serviceOrderRepository.listDecidedQuoteItemsByServiceOrderId).mockResolvedValue(mockDecidedQuoteItems);
+
+            const unknownInput: CreateServiceExecutionWithItemsInput = {
+                ...validInput,
+                quoteItemIds: ["uuid-item-1", "uuid-item-foreign"],
+            };
+
+            await expect(serviceOrderService.createServiceExecutionWithItems(unknownInput))
+                .rejects.toMatchObject({
+                    statusCode: 409,
+                    message: "Payload contains quote item ids that do not belong to the decided quote",
+                    details: { unknownIds: ["uuid-item-foreign"] },
+                });
+
+            expect(getPrisma).not.toHaveBeenCalled();
+        });
+
+        it("should throw CONFLICT if any matching quote item is not APPROVED", async () => {
+            vi.mocked(serviceOrderRepository.findById).mockResolvedValue(mockServiceOrderRecord);
+            vi.mocked(serviceOrderRepository.listDecidedQuoteItemsByServiceOrderId).mockResolvedValue([
+                { id: "uuid-item-1", decision: "APPROVED" },
+                { id: "uuid-item-2", decision: "DECLINED" },
+            ] as QuoteItemRecord[]);
+
+            await expect(serviceOrderService.createServiceExecutionWithItems(validInput))
+                .rejects.toMatchObject({
+                    statusCode: 409,
+                    message: "All quote items must be approved to be executed",
+                });
+
+            expect(getPrisma).not.toHaveBeenCalled();
+        });
+
+        it("should throw CONFLICT if lockServiceOrderIfInStatuses returns null (race condition)", async () => {
+            const { tx } = setupCreateExecutionMocks();
+            vi.mocked(serviceOrderRepository.lockServiceOrderIfInStatuses).mockResolvedValue(null);
+
+            await expect(serviceOrderService.createServiceExecutionWithItems(validInput))
+                .rejects.toMatchObject({
+                    statusCode: 409,
+                    message: "Service order is no longer in a valid status for execution",
+                });
+
+            expect(serviceOrderRepository.lockServiceOrderIfInStatuses).toHaveBeenCalledWith(
+                mockServiceOrderRecord.id,
+                ["AWAITING_MAINTENANCE", "IN_MAINTENANCE"],
+                tx,
+            );
+            expect(serviceOrderRepository.createServiceExecutionWithItems).not.toHaveBeenCalled();
+        });
+
+        it("should throw UNAUTHORIZED if performed_by foreign key is violated", async () => {
+            const dbError = new Error("Foreign key constraint failed");
+            setupCreateExecutionMocks();
+            vi.mocked(serviceOrderRepository.createServiceExecutionWithItems).mockRejectedValue(dbError);
+            vi.mocked(isForeignKeyConstraintOn).mockImplementation(
+                (_error, field) => field === "performed_by",
+            );
+
+            await expect(serviceOrderService.createServiceExecutionWithItems(validInput))
+                .rejects.toMatchObject({
+                    statusCode: 401,
+                    code: "USER_NOT_FOUND",
+                    message: "Authenticated user no longer exists",
+                });
+
+            expect(isForeignKeyConstraintOn).toHaveBeenCalledWith(dbError, "performed_by");
+        });
+
+        it("should throw CONFLICT if a quote item is already part of another execution (unique violation)", async () => {
+            const dbError = new Error("Unique constraint failed");
+            setupCreateExecutionMocks();
+            vi.mocked(serviceOrderRepository.createServiceExecutionWithItems).mockRejectedValue(dbError);
+            vi.mocked(isForeignKeyConstraintOn).mockReturnValue(false);
+            vi.mocked(isUniqueConstraintOn).mockImplementation(
+                (_error, field) => field === "quote_item_id",
+            );
+
+            await expect(serviceOrderService.createServiceExecutionWithItems(validInput))
+                .rejects.toMatchObject({
+                    statusCode: 409,
+                    message: "Some quote items are already part of another execution",
+                });
+
+            expect(isUniqueConstraintOn).toHaveBeenCalledWith(dbError, "quote_item_id");
+        });
+
+        it("should propagate error if it is not a known constraint violation", async () => {
+            const error = new Error("fake error");
+            setupCreateExecutionMocks();
+            vi.mocked(serviceOrderRepository.createServiceExecutionWithItems).mockRejectedValue(error);
+            vi.mocked(isForeignKeyConstraintOn).mockReturnValue(false);
+            vi.mocked(isUniqueConstraintOn).mockReturnValue(false);
+
+            await expect(serviceOrderService.createServiceExecutionWithItems(validInput))
+                .rejects.toThrow(error);
+        });
+
+        it("should create the execution and transition the SO to IN_MAINTENANCE when starting from AWAITING_MAINTENANCE", async () => {
+            const { tx } = setupCreateExecutionMocks();
+
+            const result = await serviceOrderService.createServiceExecutionWithItems(validInput);
+
+            expect(serviceOrderRepository.findById).toHaveBeenCalledWith(validInput.serviceOrderId);
+            expect(serviceOrderRepository.listDecidedQuoteItemsByServiceOrderId).toHaveBeenCalledWith(validInput.serviceOrderId);
+            expect(serviceOrderRepository.lockServiceOrderIfInStatuses).toHaveBeenCalledWith(
+                mockServiceOrderRecord.id,
+                ["AWAITING_MAINTENANCE", "IN_MAINTENANCE"],
+                tx,
+            );
+            expect(serviceOrderRepository.createServiceExecutionWithItems).toHaveBeenCalledWith(validInput, tx);
+            expect(serviceOrderRepository.updateServiceOrderStatus).toHaveBeenCalledWith(
+                {
+                    serviceOrderId: mockServiceOrderRecord.id,
+                    expectedStatuses: ["AWAITING_MAINTENANCE"],
+                    toStatus: "IN_MAINTENANCE",
+                },
+                tx,
+            );
+            expect(serviceOrderRepository.createServiceOrderStatusHistory).toHaveBeenCalledWith(
+                {
+                    serviceOrderId: mockServiceOrderRecord.id,
+                    fromStatus: "AWAITING_MAINTENANCE",
+                    toStatus: "IN_MAINTENANCE",
+                    changeSource: "USER",
+                    changedById: validInput.performedById,
+                },
+                tx,
+            );
+            expect(result).toBe(mockExecution);
+        });
+
+        it("should create the execution without transitioning when the SO is already IN_MAINTENANCE", async () => {
+            const { tx } = setupCreateExecutionMocks();
+            vi.mocked(serviceOrderRepository.findById).mockResolvedValue({
+                ...mockServiceOrderRecord,
+                status: "IN_MAINTENANCE",
+            });
+            vi.mocked(serviceOrderRepository.lockServiceOrderIfInStatuses).mockResolvedValue("IN_MAINTENANCE");
+
+            const result = await serviceOrderService.createServiceExecutionWithItems(validInput);
+
+            expect(serviceOrderRepository.lockServiceOrderIfInStatuses).toHaveBeenCalledWith(
+                mockServiceOrderRecord.id,
+                ["AWAITING_MAINTENANCE", "IN_MAINTENANCE"],
+                tx,
+            );
+            expect(serviceOrderRepository.createServiceExecutionWithItems).toHaveBeenCalledWith(validInput, tx);
+            expect(serviceOrderRepository.updateServiceOrderStatus).not.toHaveBeenCalled();
+            expect(serviceOrderRepository.createServiceOrderStatusHistory).not.toHaveBeenCalled();
+            expect(result).toBe(mockExecution);
         });
     });
 });

@@ -967,6 +967,93 @@ const finalizePreApprovedQuoteConflictError = registry.registerComponent("respon
     },
 });
 
+const createServiceExecutionWithItemsConflictError = registry.registerComponent("responses", "createServiceExecutionWithItemsConflictError", {
+    description: "Service execution cannot be created",
+    content: {
+        "application/json": {
+            schema: { $ref: "#/components/schemas/Error" },
+            examples: {
+                serviceOrderInvalidStatus: {
+                    summary: "Service order is not in AWAITING_MAINTENANCE or IN_MAINTENANCE",
+                    value: {
+                        success: false,
+                        error: {
+                            code: "CONFLICT",
+                            message: "Service order is not in a valid status for execution",
+                        },
+                    },
+                },
+                duplicateQuoteItemIds: {
+                    summary: "Payload contains the same quoteItemId more than once",
+                    value: {
+                        success: false,
+                        error: {
+                            code: "CONFLICT",
+                            message: "Payload contains duplicate quote item ids",
+                            details: {
+                                duplicateIds: ["uuid-1"],
+                            },
+                        },
+                    },
+                },
+                noDecidedQuoteItems: {
+                    summary: "Service order has no DECIDED quote with items",
+                    value: {
+                        success: false,
+                        error: {
+                            code: "CONFLICT",
+                            message: "No approved quote items available for execution",
+                        },
+                    },
+                },
+                unknownQuoteItemIds: {
+                    summary: "Payload contains quote item ids that do not belong to the decided quote",
+                    value: {
+                        success: false,
+                        error: {
+                            code: "CONFLICT",
+                            message: "Payload contains quote item ids that do not belong to the decided quote",
+                            details: {
+                                unknownIds: ["uuid-x"],
+                            },
+                        },
+                    },
+                },
+                quoteItemsNotApproved: {
+                    summary: "At least one quote item in the payload is not APPROVED",
+                    value: {
+                        success: false,
+                        error: {
+                            code: "CONFLICT",
+                            message: "All quote items must be approved to be executed",
+                        },
+                    },
+                },
+                serviceOrderChangedConcurrently: {
+                    summary: "Service order moved out of the accepted statuses under lock (race condition)",
+                    value: {
+                        success: false,
+                        error: {
+                            code: "CONFLICT",
+                            message: "Service order is no longer in a valid status for execution",
+                        },
+                    },
+                },
+                quoteItemsAlreadyExecuting: {
+                    summary: "Some quote items are already part of another execution (UNIQUE on quote_item_id)",
+                    value: {
+                        success: false,
+                        error: {
+                            code: "CONFLICT",
+                            message: "Some quote items are already part of another execution",
+                        },
+                    },
+                },
+            },
+        },
+    },
+});
+
 // VALIDATION ERRORS (422)
 const registerValidationError = registry.registerComponent("responses", "registerValidationError", {
     description: "Register validation error",
@@ -1504,6 +1591,7 @@ export {
     quoteDecisionConflictError,
     createPreApprovedQuoteItemAndComponentsConflictError,
     finalizePreApprovedQuoteConflictError,
+    createServiceExecutionWithItemsConflictError,
     // 422
     registerValidationError,
     confirmEmailValidationError,

@@ -307,6 +307,18 @@ const finalizePreApprovedQuote = asyncHandler(async (req, res) => {
     });
 });
 
+const createServiceExecutionWithItems = asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    if (!id) throw badRequest({ message: "Service order ID is required" });
+    const input = serviceOrderDTO.CreateServiceExecutionWithItemsDTO(req.body, String(id), String(req.user?.id));
+    const serviceExecutionWithItems =  await serviceOrderService.createServiceExecutionWithItems(input);
+    res.status(201).json({
+        success: true,
+        data: serviceExecutionWithItems,
+        message: "Service execution with items created successfully",
+    });
+});
+
 export default {
     createServiceOrder,
     getServiceOrderById,
@@ -333,4 +345,5 @@ export default {
     createPreApprovedServiceOrder,
     createPreApprovedQuoteItemAndComponents,
     finalizePreApprovedQuote,
+    createServiceExecutionWithItems,
 };

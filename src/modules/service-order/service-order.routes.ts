@@ -25,6 +25,8 @@ import {
     createPreApprovedServiceOrderSchema,
     createPreApprovedServiceOrderResponseSchema,
     createPreApprovedQuoteItemAndComponentsSchema,
+    createServiceExecutionWithItemsSchema,
+    serviceExecutionWithItemsSchema,
 } from "./service-order.schemas.js";
 import serviceOrderController from "./service-order.controller.js";
 
@@ -549,6 +551,53 @@ registry.registerPath({
     }
 });
 router.post("/quotes/:id/pre-approved/finalize", checkAccessToken, authorize("ADMIN", "ATTENDANT"), serviceOrderController.finalizePreApprovedQuote);
+
+registry.registerPath({
+    tags: ["Service-execution"],
+    method: "post",
+    path: "/service-orders/{id}/executions",
+    summary: "Create a service execution with items (requires ADMIN or TECHNICIAN role)",
+    security: [{ bearerAuth: [] }],
+    request: {
+        params: z.object({ id: z.string() }),
+        body: {
+            content: { "application/json": { schema: createServiceExecutionWithItemsSchema } },
+        },
+    },
+    responses: {
+        201: {
+            description: "Service execution with items created successfully",
+            content: {
+                "application/json": {
+                    schema: z.object({
+                        success: z.boolean().openapi({ example: true }),
+                        data: serviceExecutionWithItemsSchema,
+                        message: z.string().openapi({ example: "Service execution with items created successfully" }),
+                    }),
+                },
+            },
+        },
+        400: { $ref: "#/components/responses/missingServiceOrderIdError" },
+        401: {
+            description: "Authentication failed or because the authenticated user no longer exists",
+            content: {
+                "application/json": {
+                    schema: errorSchema,
+                    examples: {
+                        missingAccessToken: { $ref: "#/components/examples/missingAccessToken" },
+                        invalidAccessToken: { $ref: "#/components/examples/invalidAccessToken" },
+                        accessTokenExpired: { $ref: "#/components/examples/accessTokenExpired" },
+                        authenticatedUserNoLongerExists: { $ref: "#/components/examples/authenticatedUserNoLongerExists" },
+                    },
+                },
+            },
+        },
+        404: { $ref: "#/components/responses/serviceOrderNotFoundError" },
+        409: { $ref: "#/components/responses/createServiceExecutionWithItemsConflictError" },
+        500: { $ref: "#/components/responses/internalError" },
+    }
+});
+router.post("/:id/executions", checkAccessToken, authorize("ADMIN", "TECHNICIAN"), validate(createServiceExecutionWithItemsSchema), serviceOrderController.createServiceExecutionWithItems);
 
 // GET 
 registry.registerPath({

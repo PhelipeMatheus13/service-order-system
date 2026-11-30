@@ -10,6 +10,7 @@ import {
     QuoteDecisionRequest,
     CreatePreApprovedServiceOrderRequest,
     CreatePreApprovedQuoteItemAndComponentsRequest,
+    CreateServiceExecutionWithItemsRequest,
 } from "./service-order.schemas.js";
 import {
     CreateServiceOrderInput,
@@ -24,6 +25,7 @@ import {
     QuoteDecisionInput,
     CreatePreApprovedServiceOrderInput,
     CreatePreApprovedQuoteItemAndComponentsInput,
+    CreateServiceExecutionWithItemsInput
 } from "./service-order.types.js";
 
 const createServiceOrderDTO = (body: CreateServiceOrderRequest, createdById: string): CreateServiceOrderInput => ({
@@ -107,6 +109,16 @@ const createPreApprovedQuoteItemAndComponentsDTO = (
     components: body.components
 });
 
+const CreateServiceExecutionWithItemsDTO = (
+    body: CreateServiceExecutionWithItemsRequest,  
+    serviceOrderId: string, 
+    performedById: string
+): CreateServiceExecutionWithItemsInput => ({
+    serviceOrderId,
+    quoteItemIds: body.quoteItemIds,
+    performedById,
+});
+
 export default {
     createServiceOrderDTO,
     cancelServiceOrderDTO,
@@ -120,4 +132,5 @@ export default {
     quoteDecisionDTO,
     createPreApprovedServiceOrderDTO,
     createPreApprovedQuoteItemAndComponentsDTO,
+    CreateServiceExecutionWithItemsDTO,
 };

@@ -1,7 +1,14 @@
 // (Node built‑ins)
 import { beforeEach, describe, expect, it, vi } from "vitest";
 // (Types)
-import { ServiceOrderRecord, DiagnosisRecord, FindingRecord, QuoteRecord, QuoteItemWithComponents } from "../../../../src/modules/service-order/service-order.types.js";
+import {
+    ServiceOrderRecord, 
+    DiagnosisRecord, 
+    FindingRecord, 
+    QuoteRecord, 
+    QuoteItemWithComponents, 
+    ServiceExecutionWithItems
+} from "../../../../src/modules/service-order/service-order.types.js";
 // (local modules)
 import serviceOrderController from "../../../../src/modules/service-order/service-order.controller.js";
 import serviceOrderService from "../../../../src/modules/service-order/service-order.service.js";
@@ -1749,6 +1756,80 @@ describe("Service Order Controller (Unit)", () => {
             vi.mocked(serviceOrderService).finalizePreApprovedQuote.mockRejectedValue(error);
 
             await serviceOrderController.finalizePreApprovedQuote(req, res, next);
+
+            expect(next).toHaveBeenCalledWith(error);
+            expect(res.status).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("createServiceExecutionWithItems", () => {
+        it("should return 200 on successful creation", async () => {
+            req.params.id = "uuid-service-order-123";
+            req.user = { id: "uuid-user-123" };
+            req.body = {
+                quoteItemIds: ["uuid-item-1", "uuid-item-2"],
+            };
+
+            const mockExecution = {
+                id: "uuid-execution-123",
+                serviceOrderId: "uuid-service-order-123",
+                performedById: "uuid-user-123",
+                startedAt: new Date(),
+                completedAt: null,
+                executedItems: [
+                    { id: "uuid-executed-1", serviceExecutionId: "uuid-execution-123", quoteItemId: "uuid-item-1", createdAt: new Date(), completedAt: null },
+                    { id: "uuid-executed-2", serviceExecutionId: "uuid-execution-123", quoteItemId: "uuid-item-2", createdAt: new Date(), completedAt: null },
+                ],
+            } as ServiceExecutionWithItems;
+
+            vi.mocked(serviceOrderService).createServiceExecutionWithItems.mockResolvedValue(mockExecution);
+
+            await serviceOrderController.createServiceExecutionWithItems(req, res, next);
+
+            expect(serviceOrderService.createServiceExecutionWithItems).toHaveBeenCalledWith({
+                serviceOrderId: "uuid-service-order-123",
+                performedById: "uuid-user-123",
+                quoteItemIds: ["uuid-item-1", "uuid-item-2"],
+            });
+
+            expect(res.status).toHaveBeenCalledWith(201);
+            expect(res.json).toHaveBeenCalledWith({
+                success: true,
+                data: mockExecution,
+                message: "Service execution with items created successfully",
+            });
+            expect(next).not.toHaveBeenCalled();
+        });
+
+        it("should call next with badRequest error if id is missing", async () => {
+            req.params = {};
+            req.user = { id: "uuid-user-123" };
+            req.body = {
+                quoteItemIds: ["uuid-item-1"],
+            };
+
+            await serviceOrderController.createServiceExecutionWithItems(req, res, next);
+
+            expect(next).toHaveBeenCalledWith(expect.objectContaining({
+                statusCode: 400,
+                code: "BAD_REQUEST",
+                message: "Service order ID is required",
+            }));
+            expect(serviceOrderService.createServiceExecutionWithItems).not.toHaveBeenCalled();
+            expect(res.status).not.toHaveBeenCalled();
+        });
+
+        it("should propagate error when service fails", async () => {
+            req.params.id = "uuid-service-order-123";
+            req.user = { id: "uuid-user-123" };
+            req.body = {
+                quoteItemIds: ["uuid-item-1"],
+            };
+
+            const error = new Error("Service error");
+            vi.mocked(serviceOrderService).createServiceExecutionWithItems.mockRejectedValue(error);
+
+            await serviceOrderController.createServiceExecutionWithItems(req, res, next);
 
             expect(next).toHaveBeenCalledWith(error);
             expect(res.status).not.toHaveBeenCalled();

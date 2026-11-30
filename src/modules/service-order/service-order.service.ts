@@ -25,6 +25,8 @@ import {
     CreatePreApprovedServiceOrderResult,
     CreatePreApprovedQuoteItemAndComponentsInput,
     FinalizePreApprovedQuoteInput,
+    CreateServiceExecutionWithItemsInput,
+    ServiceExecutionWithItems,
 } from "./service-order.types.js";
 import { ServiceOrderStatus, QuoteStatus, QuoteItemDecision } from "./service-order.types.js";
 import { getPrisma } from "../../shared/config/database.js";
@@ -903,6 +905,103 @@ const finalizePreApprovedQuote = async (input: FinalizePreApprovedQuoteInput): P
     }
 };
 
+const createServiceExecutionWithItems = async (input: CreateServiceExecutionWithItemsInput): Promise<ServiceExecutionWithItems> => {
+    const serviceOrder = await serviceOrderRepository.findById(input.serviceOrderId);
+    if (!serviceOrder) {
+        throw notFound({ message: "Service order not found" });
+    }
+
+    if (
+        serviceOrder.status !== ServiceOrderStatus.AWAITING_MAINTENANCE &&
+        serviceOrder.status !== ServiceOrderStatus.IN_MAINTENANCE
+    ) {
+        throw conflict({ message: "Service order is not in a valid status for execution" });
+    }
+
+    // check if the payload contains any duplicate quote item ids
+    const duplicateIds = input.quoteItemIds.filter((id, index) => input.quoteItemIds.indexOf(id) !== index);
+    if (duplicateIds.length > 0) {
+        throw conflict({
+            message: "Payload contains duplicate quote item ids",
+            details: { duplicateIds },
+        });
+    }
+
+    const quoteItemsRecord = await serviceOrderRepository.listDecidedQuoteItemsByServiceOrderId(input.serviceOrderId);
+    if (quoteItemsRecord.length === 0) {
+        throw conflict({ message: "No approved quote items available for execution" });
+    }
+
+    // check if the payload contains any unknown quote item ids that do not belong to the decided quote items
+    const unknownIds = input.quoteItemIds.filter((id) => !quoteItemsRecord.some((i) => i.id === id));
+    if (unknownIds.length > 0) {
+        throw conflict({
+            message: "Payload contains quote item ids that do not belong to the decided quote",
+            details: { unknownIds },
+        });
+    }
+
+    const matchSentItems = quoteItemsRecord.filter((i) => input.quoteItemIds.includes(i.id));
+
+    // check if all the quote items in the payload are approved
+    const allApproved = matchSentItems.every((i) => i.decision === QuoteItemDecision.APPROVED);
+    if (!allApproved) {
+        throw conflict({ message: "All quote items must be approved to be executed" });
+    }
+
+    try {
+        return await getPrisma().$transaction(async (tx) => {
+            const fromStatus = await serviceOrderRepository.lockServiceOrderIfInStatuses(
+                serviceOrder.id,
+                [ServiceOrderStatus.AWAITING_MAINTENANCE, ServiceOrderStatus.IN_MAINTENANCE],
+                tx,
+            );
+            if (!fromStatus) {
+                throw conflict({ message: "Service order is no longer in a valid status for execution" });
+            }
+
+            const serviceExecutionWithItems = await serviceOrderRepository.createServiceExecutionWithItems(input, tx);
+
+            if (fromStatus === ServiceOrderStatus.AWAITING_MAINTENANCE) {
+                await serviceOrderRepository.updateServiceOrderStatus(
+                    {
+                        serviceOrderId: serviceOrder.id,
+                        expectedStatuses: [ServiceOrderStatus.AWAITING_MAINTENANCE],
+                        toStatus: ServiceOrderStatus.IN_MAINTENANCE,
+                    },
+                    tx,
+                );
+
+                await serviceOrderRepository.createServiceOrderStatusHistory(
+                    {
+                        serviceOrderId: serviceOrder.id,
+                        fromStatus: ServiceOrderStatus.AWAITING_MAINTENANCE,
+                        toStatus: ServiceOrderStatus.IN_MAINTENANCE,
+                        changeSource: "USER",
+                        changedById: input.performedById,
+                    },
+                    tx,
+                );
+            }
+
+            return serviceExecutionWithItems;
+        });
+    } catch (error) {
+        if (isForeignKeyConstraintOn(error, "performed_by")) {
+            throw unauthorized({
+                message: "Authenticated user no longer exists",
+                code: "USER_NOT_FOUND",
+            });
+        }
+
+        if (isUniqueConstraintOn(error, "quote_item_id")) {
+            throw conflict({ message: "Some quote items are already part of another execution" });
+        }
+
+        throw error;
+    }
+};
+
 export default {
     createServiceOrder,
     getServiceOrderById,
@@ -930,4 +1029,5 @@ export default {
     createPreApprovedServiceOrder,
     createPreApprovedQuoteItemAndComponents,
     finalizePreApprovedQuote,
+    createServiceExecutionWithItems,
 };

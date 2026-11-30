@@ -667,6 +667,92 @@ describe("Service Order Routes (Integration)", () => {
         });
     });
 
+    describe("POST /service-orders/:id/executions", () => {
+        it("should create a service execution with items successfully", async () => {
+            const { user, serviceOrder, quoteItems } = await new ServiceOrderBuilder(prisma)
+                .withUser({ role: "TECHNICIAN" })
+                .withCustomer()
+                .withDevice()
+                .withServiceOrder({ status: "AWAITING_MAINTENANCE" })
+                .withQuote({
+                    status: "DECIDED",
+                    submittedAt: new Date(),
+                    respondedAt: new Date(),
+                })
+                .withQuoteItem({ description: "Battery replacement", decision: "APPROVED" })
+                .withQuoteItem({ description: "Screen replacement", decision: "APPROVED" })
+                .build();
+
+            const accessToken = generateAccessToken(user.id, "TECHNICIAN");
+
+            const res = await request(app)
+                .post(`/service-orders/${serviceOrder!.id}/executions`)
+                .set("Authorization", `Bearer ${accessToken}`)
+                .send({
+                    quoteItemIds: [quoteItems[0]!.id, quoteItems[1]!.id],
+                });
+
+            expect(res.statusCode).toBe(201);
+            expect(res.body.success).toBe(true);
+            expect(res.body.message).toBe("Service execution with items created successfully");
+            expect(res.body.data).toMatchObject({
+                serviceOrderId: serviceOrder!.id,
+                performedById: user.id,
+            });
+            expect(res.body.data.id).toBeTruthy();
+            expect(res.body.data.executedItems).toHaveLength(2);
+            expect(res.body.data.executedItems.map((i: any) => i.quoteItemId).sort())
+                .toEqual([quoteItems[0]!.id, quoteItems[1]!.id].sort());
+
+            // Execution persisted
+            const executionFound = await prisma.serviceExecution.findUnique({
+                where: { id: res.body.data.id },
+                include: { executedItems: true },
+            });
+            expect(executionFound).not.toBeNull();
+            expect(executionFound?.executedItems).toHaveLength(2);
+
+            // SO transitioned AWAITING_MAINTENANCE → IN_MAINTENANCE
+            const soFound = await prisma.serviceOrder.findUnique({
+                where: { id: serviceOrder!.id },
+            });
+            expect(soFound?.status).toBe("IN_MAINTENANCE");
+
+            // History recorded the transition
+            const history = await prisma.serviceOrderStatusHistory.findFirst({
+                where: { serviceOrderId: serviceOrder!.id },
+                orderBy: { createdAt: "desc" },
+            });
+            expect(history?.fromStatus).toBe("AWAITING_MAINTENANCE");
+            expect(history?.toStatus).toBe("IN_MAINTENANCE");
+            expect(history?.changeSource).toBe("USER");
+            expect(history?.changedById).toBe(user.id);
+        });
+
+        it("should return 401 when the access token is missing", async () => {
+            const { serviceOrder, quoteItems } = await new ServiceOrderBuilder(prisma)
+                .withUser({ role: "TECHNICIAN" })
+                .withCustomer()
+                .withDevice()
+                .withServiceOrder({ status: "AWAITING_MAINTENANCE" })
+                .withQuote({
+                    status: "DECIDED",
+                    submittedAt: new Date(),
+                    respondedAt: new Date(),
+                })
+                .withQuoteItem({ description: "Battery replacement", decision: "APPROVED" })
+                .build();
+
+            const res = await request(app)
+                .post(`/service-orders/${serviceOrder!.id}/executions`)
+                .send({
+                    quoteItemIds: [quoteItems[0]!.id],
+                });
+
+            expect(res.statusCode).toBe(401);
+        });
+    });
+
     describe("GET /service-orders/:id", () => {
         it("should return the service order data", async () => {
             const { user, customer, device, serviceOrder } = await new ServiceOrderBuilder(prisma)

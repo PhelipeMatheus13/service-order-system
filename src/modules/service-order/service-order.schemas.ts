@@ -90,6 +90,26 @@ const quoteItemWithComponentsSchema = registry.register(
     })
 );
 
+const serviceExecutionWithItemsSchema = registry.register(
+    "ServiceExecutionWithItemsSchema",
+    z.object({
+        id: z.string(),
+        serviceOrderId: z.string(),
+        performedById: z.string(),
+        startedAt: z.string(),
+        completedAt: z.string().nullable(),
+        serviceExecutionItems: z.array(
+            z.object({
+                id: z.string(),
+                serviceExecutionId: z.string(),
+                quoteItemId: z.string(),
+                createdAt: z.string(),
+                completedAt: z.string().nullable(),
+            }),
+        ),
+    })
+);
+
 const createPreApprovedServiceOrderResponseSchema = registry.register(
     "CreatePreApprovedServiceOrderResponseSchema",
     z.object({
@@ -471,6 +491,25 @@ const createPreApprovedQuoteItemAndComponentsSchema = registry.register(
 
 type CreatePreApprovedQuoteItemAndComponentsRequest = z.infer<typeof createPreApprovedQuoteItemAndComponentsSchema>;
 
+const createServiceExecutionWithItemsSchema = registry.register(
+    "CreateServiceExecutionWithItemsSchema",
+    z.object({
+        quoteItemIds: z
+            .array(
+                z.string()
+                    .uuid("Quote Item ID must be a valid UUID")
+                    .openapi({ example: "550e8400-e29b-41d4-a716-446655440000" })
+            )
+            .min(1, "At least one quote item is required")
+            .openapi({
+                description:
+                    "IDs of the quote items this execution will cover. Each item must belong to the current DECIDED quote of the service order, be APPROVED, and not yet be part of another execution.",
+            }),
+    })
+);
+
+type CreateServiceExecutionWithItemsRequest = z.infer<typeof createServiceExecutionWithItemsSchema>;
+
 export {
     serviceOrderSchema,
     diagnosisSchema,
@@ -489,6 +528,8 @@ export {
     createPreApprovedServiceOrderSchema,
     createPreApprovedQuoteItemAndComponentsSchema,
     createPreApprovedServiceOrderResponseSchema,
+    createServiceExecutionWithItemsSchema,
+    serviceExecutionWithItemsSchema,
 };
 
 export type {
@@ -503,4 +544,5 @@ export type {
     QuoteDecisionRequest,
     CreatePreApprovedServiceOrderRequest,
     CreatePreApprovedQuoteItemAndComponentsRequest,
+    CreateServiceExecutionWithItemsRequest,
 };
