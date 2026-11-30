@@ -262,6 +262,15 @@ type ServiceExecutionWithItems = ServiceExecution & {
     executedItems: ExecutedItem[];
 };
 
+interface CompleteServiceExecutionItemsInput {
+    serviceExecutionId: string;
+    executedItemIds: string[];
+    performedBy: {
+        id: string;
+        role: string;
+    };
+}
+
 export {
     ServiceOrderStatus,
     ServiceOrderStatusChangeSource,
@@ -312,4 +321,5 @@ export type {
     FinalizePreApprovedQuoteInput,
     CreateServiceExecutionWithItemsInput,
     ServiceExecutionWithItems,
+    CompleteServiceExecutionItemsInput,
 };

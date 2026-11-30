@@ -27,10 +27,11 @@ import {
     FinalizePreApprovedQuoteInput,
     CreateServiceExecutionWithItemsInput,
     ServiceExecutionWithItems,
+    CompleteServiceExecutionItemsInput,
 } from "./service-order.types.js";
 import { ServiceOrderStatus, QuoteStatus, QuoteItemDecision } from "./service-order.types.js";
 import { getPrisma } from "../../shared/config/database.js";
-import { internal, notFound, unauthorized, conflict } from "../../shared/errors/errors.js";
+import { internal, notFound, unauthorized, conflict, forbidden } from "../../shared/errors/errors.js";
 import { isForeignKeyConstraintOn, isUniqueConstraintOn, isNotFoundError } from "../../shared/utils/prisma-error.js";
 import serviceOrderRepository from "./service-order.repository.js";
 
@@ -1002,6 +1003,121 @@ const createServiceExecutionWithItems = async (input: CreateServiceExecutionWith
     }
 };
 
+const completeServiceExecutionItems = async (input: CompleteServiceExecutionItemsInput): Promise<void> => {
+    const serviceExecutionWithItems = await serviceOrderRepository.findServiceExecutionWithItemsById(input.serviceExecutionId);
+    if (!serviceExecutionWithItems) {
+        throw notFound({ message: "Service execution not found" });
+    }
+
+    // check if the payload contains any duplicate executed item ids
+    const duplicateIds = input.executedItemIds.filter((id, index) => input.executedItemIds.indexOf(id) !== index);
+    if (duplicateIds.length > 0) {
+        throw conflict({
+            message: "Payload contains duplicate executed item ids",
+            details: { duplicateIds },
+        });
+    }
+
+    // ownership: only the technician who started the execution, or an ADMIN,
+    // can complete its items
+    if (serviceExecutionWithItems.performedById !== input.performedBy.id && input.performedBy.role !== "ADMIN") {
+        throw forbidden({
+            message: "Only the technician who started this execution or an ADMIN can complete its items",
+        });
+    }
+
+    // check if the payload contains any executed item ids that do not belong to this execution
+    const unknownIds = input.executedItemIds.filter((id) => !serviceExecutionWithItems.executedItems.some((i) => i.id === id));
+    if (unknownIds.length > 0) {
+        throw conflict({
+            message: "Payload contains executed item ids that do not belong to this execution",
+            details: { unknownIds },
+        });
+    }
+
+    // check if any of the payload items are already completed
+    const alreadyCompletedIds = serviceExecutionWithItems.executedItems
+        .filter((i) => input.executedItemIds.includes(i.id) && i.completedAt !== null)
+        .map((i) => i.id);
+
+    if (alreadyCompletedIds.length > 0) {
+        throw conflict({
+            message: "Some executed items are already completed",
+            details: { alreadyCompletedIds },
+        });
+    }
+
+    try {
+        return await getPrisma().$transaction(async (tx) => {
+            const fromStatus = await serviceOrderRepository.lockServiceOrderIfInStatuses(
+                serviceExecutionWithItems.serviceOrderId,
+                [ServiceOrderStatus.IN_MAINTENANCE],
+                tx,
+            );
+            if (!fromStatus) {
+                throw conflict({ message: "Service order is no longer in IN_MAINTENANCE" });
+            }
+
+            // complete all the executed items in the payload. This is an atomic operation that will fail if any of the items are already completed.
+            const completedCount = await serviceOrderRepository.completeExecutedItems(input.executedItemIds, tx);
+            if (completedCount < input.executedItemIds.length) {
+                throw conflict({ message: "Some executed items were already completed concurrently" }); // race condition
+            }
+
+            // only complete if all executed items are completed
+            await serviceOrderRepository.completeServiceExecutionIfAllItemsDone(
+                input.serviceExecutionId,
+                tx,
+            );
+
+            const allApprovedExecuted = await serviceOrderRepository.areAllApprovedQuoteItemsExecutedByServiceOrderId(
+                serviceExecutionWithItems.serviceOrderId,
+                tx,
+            );
+
+            // if all approved quote items are executed, transition the service order to AWAITING_DELIVERY
+            if (allApprovedExecuted) {
+                // Safe: the SO row is locked and we already confirmed IN_MAINTENANCE.
+                // No other transaction can change it before this update.
+                const statusUpdated = await serviceOrderRepository.updateServiceOrderStatus(
+                    {
+                        serviceOrderId: serviceExecutionWithItems.serviceOrderId,
+                        expectedStatuses: [ServiceOrderStatus.IN_MAINTENANCE],
+                        toStatus: ServiceOrderStatus.AWAITING_DELIVERY,
+                    },
+                    tx,
+                );
+                // Unreachable under the lock held above — kept as a defensive assertion
+                // so a future refactor that removes/changes the lock fails loudly instead
+                // of silently skipping the transition.
+                if (!statusUpdated) {
+                    throw conflict({ message: "Service order is no longer in IN_MAINTENANCE" });
+                }
+
+                await serviceOrderRepository.createServiceOrderStatusHistory(
+                    {
+                        serviceOrderId: serviceExecutionWithItems.serviceOrderId,
+                        fromStatus: ServiceOrderStatus.IN_MAINTENANCE,
+                        toStatus: ServiceOrderStatus.AWAITING_DELIVERY,
+                        changeSource: "USER",
+                        changedById: input.performedBy.id,
+                    },
+                    tx,
+                );
+            }
+        });
+    } catch (error) {
+        if (isForeignKeyConstraintOn(error, "changed_by")) {
+            throw unauthorized({
+                message: "Authenticated user no longer exists",
+                code: "USER_NOT_FOUND",
+            });
+        }
+
+        throw error;
+    }
+};
+
 export default {
     createServiceOrder,
     getServiceOrderById,
@@ -1030,4 +1146,5 @@ export default {
     createPreApprovedQuoteItemAndComponents,
     finalizePreApprovedQuote,
     createServiceExecutionWithItems,
+    completeServiceExecutionItems,
 };

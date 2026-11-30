@@ -510,6 +510,26 @@ const createServiceExecutionWithItemsSchema = registry.register(
 
 type CreateServiceExecutionWithItemsRequest = z.infer<typeof createServiceExecutionWithItemsSchema>;
 
+
+const CompleteServiceExecutionItemsSchema = registry.register(
+    "CompleteServiceExecutionItemsSchema",
+    z.object({
+        executedItemIds: z
+            .array(
+                z.string()
+                    .uuid("Executed Item ID must be a valid UUID")
+                    .openapi({ example: "550e8400-e29b-41d4-a716-446655440000" })
+            )
+            .min(1, "At least one executed item is required")
+            .openapi({
+                description:
+                    "IDs of the executed items to complete. Each item must belong to the current execution.",
+            }),
+    })
+);
+
+type CompleteServiceExecutionItemsRequest = z.infer<typeof CompleteServiceExecutionItemsSchema>;
+
 export {
     serviceOrderSchema,
     diagnosisSchema,
@@ -530,6 +550,7 @@ export {
     createPreApprovedServiceOrderResponseSchema,
     createServiceExecutionWithItemsSchema,
     serviceExecutionWithItemsSchema,
+    CompleteServiceExecutionItemsSchema,
 };
 
 export type {
@@ -545,4 +566,5 @@ export type {
     CreatePreApprovedServiceOrderRequest,
     CreatePreApprovedQuoteItemAndComponentsRequest,
     CreateServiceExecutionWithItemsRequest,
+    CompleteServiceExecutionItemsRequest,
 };

@@ -319,6 +319,19 @@ const createServiceExecutionWithItems = asyncHandler(async (req, res) => {
     });
 });
 
+
+const completeServiceExecutionItems = asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    if (!id) throw badRequest({ message: "Service execution ID is required" });
+    const input = serviceOrderDTO.CompleteServiceExecutionItemsDTO(req.body, String(id), String(req.user?.id), String(req.user?.role));
+    await serviceOrderService.completeServiceExecutionItems(input);
+    res.status(200).json({
+        success: true,
+        message: "Service execution items completed successfully",
+    });
+});
+
+
 export default {
     createServiceOrder,
     getServiceOrderById,
@@ -346,4 +359,5 @@ export default {
     createPreApprovedQuoteItemAndComponents,
     finalizePreApprovedQuote,
     createServiceExecutionWithItems,
+    completeServiceExecutionItems,
 };

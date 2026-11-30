@@ -29,6 +29,7 @@ import {
     FinalizePreApprovedQuoteInput,
     CreateServiceExecutionWithItemsInput,
     ServiceExecutionWithItems,
+    CompleteServiceExecutionItemsInput,
 } from "../../../../src/modules/service-order/service-order.types.js";
 // (shared)
 import { getPrisma } from "../../../../src/shared/config/database.js";
@@ -3712,19 +3713,19 @@ describe("Service Order Service (Unit)", () => {
             startedAt: new Date(),
             completedAt: null,
             executedItems: [
-                { 
+                {
                     id: "uuid-executed-1",
                     serviceExecutionId: "uuid-execution-123",
-                    quoteItemId: "uuid-item-1", 
-                    createdAt: new Date(), 
-                    completedAt: null 
+                    quoteItemId: "uuid-item-1",
+                    createdAt: new Date(),
+                    completedAt: null
                 },
-                { 
-                    id: "uuid-executed-2", 
-                    serviceExecutionId: "uuid-execution-123", 
-                    quoteItemId: "uuid-item-2", 
-                    createdAt: new Date(), 
-                    completedAt: null 
+                {
+                    id: "uuid-executed-2",
+                    serviceExecutionId: "uuid-execution-123",
+                    quoteItemId: "uuid-item-2",
+                    createdAt: new Date(),
+                    completedAt: null
                 },
             ],
         } as ServiceExecutionWithItems;
@@ -3974,6 +3975,287 @@ describe("Service Order Service (Unit)", () => {
             expect(serviceOrderRepository.updateServiceOrderStatus).not.toHaveBeenCalled();
             expect(serviceOrderRepository.createServiceOrderStatusHistory).not.toHaveBeenCalled();
             expect(result).toBe(mockExecution);
+        });
+    });
+
+    describe("completeServiceExecutionItems", () => {
+        const validInput: CompleteServiceExecutionItemsInput = {
+            serviceExecutionId: "uuid-execution-123",
+            executedItemIds: ["uuid-executed-1", "uuid-executed-2"],
+            performedBy: { id: "uuid-user-123", role: "TECHNICIAN" },
+        };
+
+        const mockExecution = {
+            id: validInput.serviceExecutionId,
+            serviceOrderId: "uuid-service-order-123",
+            performedById: "uuid-user-123",
+            startedAt: new Date(),
+            completedAt: null,
+            executedItems: [
+                { id: "uuid-executed-1", serviceExecutionId: validInput.serviceExecutionId, quoteItemId: "uuid-item-1", createdAt: new Date(), completedAt: null },
+                { id: "uuid-executed-2", serviceExecutionId: validInput.serviceExecutionId, quoteItemId: "uuid-item-2", createdAt: new Date(), completedAt: null },
+            ],
+        } as ServiceExecutionWithItems;
+
+        const setupCompleteExecutionMocks = () => {
+            const tx = {} as any;
+
+            vi.mocked(serviceOrderRepository.findServiceExecutionWithItemsById).mockResolvedValue(mockExecution);
+            vi.mocked(getPrisma).mockReturnValue({
+                $transaction: vi.fn(async (callback) => callback(tx)),
+            } as any);
+            vi.mocked(serviceOrderRepository.lockServiceOrderIfInStatuses).mockResolvedValue("IN_MAINTENANCE");
+            vi.mocked(serviceOrderRepository.completeExecutedItems).mockResolvedValue(2);
+            vi.mocked(serviceOrderRepository.completeServiceExecutionIfAllItemsDone).mockResolvedValue(true);
+            vi.mocked(serviceOrderRepository.areAllApprovedQuoteItemsExecutedByServiceOrderId).mockResolvedValue(false);
+            vi.mocked(serviceOrderRepository.updateServiceOrderStatus).mockResolvedValue(true);
+            vi.mocked(serviceOrderRepository.createServiceOrderStatusHistory).mockResolvedValue({
+                id: "uuid-history-123",
+                serviceOrderId: "uuid-service-order-123",
+                fromStatus: "IN_MAINTENANCE",
+                toStatus: "AWAITING_DELIVERY",
+                changeSource: "USER",
+                changedById: validInput.performedBy.id,
+                createdAt: new Date(),
+            });
+
+            return { tx };
+        };
+
+        it("should throw if serviceOrderRepository.findServiceExecutionWithItemsById fails", async () => {
+            const error = new Error("fake error");
+            vi.mocked(serviceOrderRepository.findServiceExecutionWithItemsById).mockRejectedValue(error);
+
+            await expect(serviceOrderService.completeServiceExecutionItems(validInput))
+                .rejects.toThrow(error);
+
+            expect(getPrisma).not.toHaveBeenCalled();
+        });
+
+        it("should throw NOT_FOUND if service execution does not exist", async () => {
+            vi.mocked(serviceOrderRepository.findServiceExecutionWithItemsById).mockResolvedValue(null);
+
+            await expect(serviceOrderService.completeServiceExecutionItems(validInput))
+                .rejects.toMatchObject({
+                    statusCode: 404,
+                    message: "Service execution not found",
+                });
+
+            expect(getPrisma).not.toHaveBeenCalled();
+        });
+
+        it("should throw CONFLICT with details.duplicateIds when the payload contains duplicate ids", async () => {
+            vi.mocked(serviceOrderRepository.findServiceExecutionWithItemsById).mockResolvedValue(mockExecution);
+
+            const duplicateInput: CompleteServiceExecutionItemsInput = {
+                ...validInput,
+                executedItemIds: ["uuid-executed-1", "uuid-executed-1"],
+            };
+
+            await expect(serviceOrderService.completeServiceExecutionItems(duplicateInput))
+                .rejects.toMatchObject({
+                    statusCode: 409,
+                    message: "Payload contains duplicate executed item ids",
+                    details: { duplicateIds: ["uuid-executed-1"] },
+                });
+
+            expect(getPrisma).not.toHaveBeenCalled();
+        });
+
+        it("should throw FORBIDDEN if performedBy is neither the execution owner nor an ADMIN", async () => {
+            vi.mocked(serviceOrderRepository.findServiceExecutionWithItemsById).mockResolvedValue(mockExecution);
+
+            const unauthorizedInput: CompleteServiceExecutionItemsInput = {
+                ...validInput,
+                performedBy: { id: "uuid-user-other", role: "TECHNICIAN" },
+            };
+
+            await expect(serviceOrderService.completeServiceExecutionItems(unauthorizedInput))
+                .rejects.toMatchObject({
+                    statusCode: 403,
+                    message: "Only the technician who started this execution or an ADMIN can complete its items",
+                });
+
+            expect(getPrisma).not.toHaveBeenCalled();
+        });
+
+        it("should throw CONFLICT with details.unknownIds when the payload contains ids from another execution", async () => {
+            vi.mocked(serviceOrderRepository.findServiceExecutionWithItemsById).mockResolvedValue(mockExecution);
+
+            const unknownInput: CompleteServiceExecutionItemsInput = {
+                ...validInput,
+                executedItemIds: ["uuid-executed-1", "uuid-executed-foreign"],
+            };
+
+            await expect(serviceOrderService.completeServiceExecutionItems(unknownInput))
+                .rejects.toMatchObject({
+                    statusCode: 409,
+                    message: "Payload contains executed item ids that do not belong to this execution",
+                    details: { unknownIds: ["uuid-executed-foreign"] },
+                });
+
+            expect(getPrisma).not.toHaveBeenCalled();
+        });
+
+        it("should throw CONFLICT with details.alreadyCompletedIds when an item is already completed", async () => {
+            vi.mocked(serviceOrderRepository.findServiceExecutionWithItemsById).mockResolvedValue({
+                ...mockExecution,
+                executedItems: [
+                    { ...mockExecution.executedItems[0]!, completedAt: new Date() },
+                    mockExecution.executedItems[1]!,
+                ],
+            });
+
+            await expect(serviceOrderService.completeServiceExecutionItems(validInput))
+                .rejects.toMatchObject({
+                    statusCode: 409,
+                    message: "Some executed items are already completed",
+                    details: { alreadyCompletedIds: ["uuid-executed-1"] },
+                });
+
+            expect(getPrisma).not.toHaveBeenCalled();
+        });
+
+        it("should throw CONFLICT if lockServiceOrderIfInStatuses returns null (race condition)", async () => {
+            const { tx } = setupCompleteExecutionMocks();
+            vi.mocked(serviceOrderRepository.lockServiceOrderIfInStatuses).mockResolvedValue(null);
+
+            await expect(serviceOrderService.completeServiceExecutionItems(validInput))
+                .rejects.toMatchObject({
+                    statusCode: 409,
+                    message: "Service order is no longer in IN_MAINTENANCE",
+                });
+
+            expect(serviceOrderRepository.lockServiceOrderIfInStatuses).toHaveBeenCalledWith(
+                "uuid-service-order-123",
+                ["IN_MAINTENANCE"],
+                tx,
+            );
+            expect(serviceOrderRepository.completeExecutedItems).not.toHaveBeenCalled();
+        });
+
+        it("should throw CONFLICT if completeExecutedItems updated fewer rows than requested (race condition)", async () => {
+            const { tx } = setupCompleteExecutionMocks();
+            vi.mocked(serviceOrderRepository.completeExecutedItems).mockResolvedValue(1);
+
+            await expect(serviceOrderService.completeServiceExecutionItems(validInput))
+                .rejects.toMatchObject({
+                    statusCode: 409,
+                    message: "Some executed items were already completed concurrently",
+                });
+
+            expect(serviceOrderRepository.completeExecutedItems).toHaveBeenCalledWith(validInput.executedItemIds, tx);
+            expect(serviceOrderRepository.completeServiceExecutionIfAllItemsDone).not.toHaveBeenCalled();
+        });
+
+        it("should throw CONFLICT if updateServiceOrderStatus returns false (defensive)", async () => {
+            setupCompleteExecutionMocks();
+            vi.mocked(serviceOrderRepository.areAllApprovedQuoteItemsExecutedByServiceOrderId).mockResolvedValue(true);
+            vi.mocked(serviceOrderRepository.updateServiceOrderStatus).mockResolvedValue(false);
+
+            await expect(serviceOrderService.completeServiceExecutionItems(validInput))
+                .rejects.toMatchObject({
+                    statusCode: 409,
+                    message: "Service order is no longer in IN_MAINTENANCE",
+                });
+
+            expect(serviceOrderRepository.createServiceOrderStatusHistory).not.toHaveBeenCalled();
+        });
+
+        it("should throw UNAUTHORIZED if changed_by foreign key is violated", async () => {
+            const dbError = new Error("Foreign key constraint failed");
+            setupCompleteExecutionMocks();
+            vi.mocked(serviceOrderRepository.createServiceOrderStatusHistory).mockRejectedValue(dbError);
+            vi.mocked(serviceOrderRepository.areAllApprovedQuoteItemsExecutedByServiceOrderId).mockResolvedValue(true);
+            vi.mocked(isForeignKeyConstraintOn).mockImplementation(
+                (_error, field) => field === "changed_by",
+            );
+
+            await expect(serviceOrderService.completeServiceExecutionItems(validInput))
+                .rejects.toMatchObject({
+                    statusCode: 401,
+                    code: "USER_NOT_FOUND",
+                    message: "Authenticated user no longer exists",
+                });
+
+            expect(isForeignKeyConstraintOn).toHaveBeenCalledWith(dbError, "changed_by");
+        });
+
+        it("should propagate error if it is not a known constraint violation", async () => {
+            const error = new Error("fake error");
+            setupCompleteExecutionMocks();
+            vi.mocked(serviceOrderRepository.completeExecutedItems).mockRejectedValue(error);
+            vi.mocked(isForeignKeyConstraintOn).mockReturnValue(false);
+
+            await expect(serviceOrderService.completeServiceExecutionItems(validInput))
+                .rejects.toThrow(error);
+        });
+
+        it("should complete items without transitioning the SO when not all approved items are executed", async () => {
+            const { tx } = setupCompleteExecutionMocks();
+            vi.mocked(serviceOrderRepository.areAllApprovedQuoteItemsExecutedByServiceOrderId).mockResolvedValue(false);
+
+            await serviceOrderService.completeServiceExecutionItems(validInput);
+
+            expect(serviceOrderRepository.completeExecutedItems).toHaveBeenCalledWith(validInput.executedItemIds, tx);
+            expect(serviceOrderRepository.completeServiceExecutionIfAllItemsDone).toHaveBeenCalledWith(
+                validInput.serviceExecutionId,
+                tx,
+            );
+            expect(serviceOrderRepository.areAllApprovedQuoteItemsExecutedByServiceOrderId).toHaveBeenCalledWith(
+                "uuid-service-order-123",
+                tx,
+            );
+            expect(serviceOrderRepository.updateServiceOrderStatus).not.toHaveBeenCalled();
+            expect(serviceOrderRepository.createServiceOrderStatusHistory).not.toHaveBeenCalled();
+        });
+
+        it("should complete items, complete the execution and transition the SO to AWAITING_DELIVERY when all approved items are done", async () => {
+            const { tx } = setupCompleteExecutionMocks();
+            vi.mocked(serviceOrderRepository.areAllApprovedQuoteItemsExecutedByServiceOrderId).mockResolvedValue(true);
+
+            await serviceOrderService.completeServiceExecutionItems(validInput);
+
+            expect(serviceOrderRepository.completeExecutedItems).toHaveBeenCalledWith(validInput.executedItemIds, tx);
+            expect(serviceOrderRepository.completeServiceExecutionIfAllItemsDone).toHaveBeenCalledWith(
+                validInput.serviceExecutionId,
+                tx,
+            );
+            expect(serviceOrderRepository.areAllApprovedQuoteItemsExecutedByServiceOrderId).toHaveBeenCalledWith(
+                "uuid-service-order-123",
+                tx,
+            );
+            expect(serviceOrderRepository.updateServiceOrderStatus).toHaveBeenCalledWith(
+                {
+                    serviceOrderId: "uuid-service-order-123",
+                    expectedStatuses: ["IN_MAINTENANCE"],
+                    toStatus: "AWAITING_DELIVERY",
+                },
+                tx,
+            );
+            expect(serviceOrderRepository.createServiceOrderStatusHistory).toHaveBeenCalledWith(
+                {
+                    serviceOrderId: "uuid-service-order-123",
+                    fromStatus: "IN_MAINTENANCE",
+                    toStatus: "AWAITING_DELIVERY",
+                    changeSource: "USER",
+                    changedById: validInput.performedBy.id,
+                },
+                tx,
+            );
+        });
+
+        it("should allow an ADMIN who is not the execution owner to complete items", async () => {
+            const { tx } = setupCompleteExecutionMocks();
+
+            const adminInput: CompleteServiceExecutionItemsInput = {
+                ...validInput,
+                performedBy: { id: "uuid-admin-456", role: "ADMIN" },
+            };
+
+            await serviceOrderService.completeServiceExecutionItems(adminInput);
+
+            expect(serviceOrderRepository.completeExecutedItems).toHaveBeenCalledWith(validInput.executedItemIds, tx);
         });
     });
 });
