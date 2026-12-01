@@ -5,7 +5,7 @@ REST API for a service order management system. The core infrastructure
 the business domain is partially implemented: customers, devices, service
 orders, the diagnosis stage (diagnoses and findings), and the quote stage
 (creation, revision, submission, and customer decision) are working
-end-to-end. The later stages of a service order (maintenance, delivery) have
+end-to-end. The later stages of a service order (delivery) have
 not been implemented yet.
 
 ## Current Status
@@ -34,10 +34,10 @@ Refresh tokens are persisted as SHA-256 hashes, never in plain text.
 
 ### Business domain
 
-- `customer`: create, update, retrieval, and listing
-- `device`: create, update, retrieval, and listing — each device belongs to
-  a customer and may carry a unique serial number and/or IMEI
-- `service-order`:
+  - `customer`: create, update, retrieval, and listing
+  - `device`: create, update, retrieval, and listing — each device belongs to
+    a customer and may carry a unique serial number and/or IMEI
+  - `service-order`:
   - Create a service order for a device (the customer is derived from the
     device) and cancel it with a reason
   - Status history: every status transition is recorded
@@ -50,7 +50,13 @@ Refresh tokens are persisted as SHA-256 hashes, never in plain text.
     otherwise it moves to `AWAITING_DELIVERY`
   - Pre-approved flow: create a service order directly in `AWAITING_QUOTE`
     with an empty `DRAFT` quote, skipping diagnosis and approval
-- `quote`:
+  - Execution: start a service execution (`AWAITING_MAINTENANCE →
+    IN_MAINTENANCE`) covering a subset of the approved quote items, with
+    additional executions possible while the order is in `IN_MAINTENANCE`.
+    Completing the last approved item moves the order to `AWAITING_DELIVERY`.
+    Only the technician who started an execution (or an ADMIN) can complete
+    its items
+  - `quote`:
   - Create a quote for a service order (`AWAITING_QUOTE`), and create,
     update, delete and list its items and item components
   - Submit a quote (`DRAFT → SUBMISSION_PENDING`); delivery is handled
@@ -74,12 +80,16 @@ Business rules enforced at the database level:
 - A service order's `(device_id, customer_id)` pair must match an existing
   device (composite foreign key)
 - A diagnosis is unique per service order
+- A quote item can belong to at most one executed item (`executed_items.quote_item_id`
+  is unique), so no item is executed twice
 
 State-sensitive writes (cancel, status updates, finding create/update/delete,
-diagnosis completion, quote submit/revise/decision, pre-approved finalize)
-use atomic guards — the validation runs as part of the
-`UPDATE`/`INSERT`/`DELETE` itself, so concurrent requests cannot overwrite
-each other's state transitions.
+diagnosis completion, quote submit/revise/decision, pre-approved finalize,
+service execution create/complete) use atomic guards — the validation runs
+as part of the `UPDATE`/`INSERT`/`DELETE` itself, so concurrent requests
+cannot overwrite each other's state transitions. Transitions with derived
+side effects (quote revision, execution completion) additionally take a
+row lock on the service order to serialize the final state check.
 
 ### Access control
 
@@ -90,12 +100,17 @@ each other's state transitions.
 | Service orders (create, cancel) | `ADMIN`, `ATTENDANT` | any authenticated user |
 | Diagnoses / Findings (create, update, complete, delete) | `ADMIN`, `TECHNICIAN` | any authenticated user |
 | Quotes / Quote items (create, update, delete, submit, revise, decision) | `ADMIN`, `ATTENDANT` | any authenticated user |
+| Service executions (create, complete items) | `ADMIN`, `TECHNICIAN` (completion restricted to the execution owner or `ADMIN`) | any authenticated user |
 
 ### Not implemented yet
 
-Statuses such as `IN_MAINTENANCE` and `DELIVERED` already exist in the data
-model, but the flows that drive a service order through them (maintenance,
-delivery) are not implemented.
+The `DELIVERED` status already exists in the data model, but the flow that
+drives a service order through it (delivery) is not implemented.
+
+Execution reassignment is also out of v1 scope: once a technician starts an
+execution, its items can only be completed by that technician or an ADMIN.
+A technician leaving an execution open (e.g. vacation, transfer) is handled
+operationally today; a release/claim flow is a v2 candidate.
 
 ### Tests and CI
 
@@ -282,6 +297,13 @@ npm run test:integration  # integration tests only (spins up ephemeral Postgres)
 > `INSERT ... SELECT` or conditional writes guarded by joined state in a
 > single atomic statement. Doing a read followed by a write would open a race
 > window between the check and the write.
+
+> The execution completion flow takes a row lock on the service order
+> (`lockServiceOrderIfInStatuses`) before checking whether all approved quote
+> items are executed. Without the lock, two technicians completing the last
+> items of different executions concurrently could both read "still pending"
+> and neither would transition the order to `AWAITING_DELIVERY`, leaving it
+> stuck in `IN_MAINTENANCE`. The lock serializes the final decision.
 
 > Unit tests intentionally focus on application behavior rather than
 > duplicating guarantees already provided by external libraries. For
