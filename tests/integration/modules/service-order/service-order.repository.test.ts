@@ -46,6 +46,8 @@ describe("Service Order Repository (Integration)", () => {
     });
 
     beforeEach(async () => {
+        await prisma.executedItem.deleteMany();
+        await prisma.serviceExecution.deleteMany();
         await prisma.outboxQuote.deleteMany();
         await prisma.finding.deleteMany();
         await prisma.diagnosis.deleteMany();
