@@ -1161,6 +1161,37 @@ const completeServiceExecutionItemsConflictError = registry.registerComponent("r
     },
 });
 
+const deliverServiceOrderConflictError = registry.registerComponent("responses", "deliverServiceOrderConflictError", {
+    description: "Service order cannot be delivered",
+    content: {
+        "application/json": {
+            schema: { $ref: "#/components/schemas/Error" },
+            examples: {
+                serviceOrderNotAwaitingDelivery: {
+                    summary: "Service order is not in AWAITING_DELIVERY status",
+                    value: {
+                        success: false,
+                        error: {
+                            code: "CONFLICT",
+                            message: "Service order is not in AWAITING_DELIVERY status",
+                        },
+                    },
+                },
+                serviceOrderChangedConcurrently: {
+                    summary: "Service order status changed during the request (race condition)",
+                    value: {
+                        success: false,
+                        error: {
+                            code: "CONFLICT",
+                            message: "Service order is no longer in AWAITING_DELIVERY",
+                        },
+                    },
+                },
+            },
+        },
+    },
+});
+
 // VALIDATION ERRORS (422)
 const registerValidationError = registry.registerComponent("responses", "registerValidationError", {
     description: "Register validation error",
@@ -1742,6 +1773,7 @@ export {
     finalizePreApprovedQuoteConflictError,
     createServiceExecutionWithItemsConflictError,
     completeServiceExecutionItemsConflictError,
+    deliverServiceOrderConflictError,
     // 422
     registerValidationError,
     confirmEmailValidationError,
