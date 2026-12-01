@@ -795,6 +795,23 @@ const areAllApprovedQuoteItemsExecutedByServiceOrderId = async (serviceOrderId: 
     return rows[0]?.all_done === true;
 };
 
+const deliverServiceOrderById = async (serviceOrderId: string, tx: Prisma.TransactionClient): Promise<boolean> => {
+    const result = await tx.serviceOrder.updateMany({
+        where: {
+            id: serviceOrderId,
+            status: ServiceOrderStatus.AWAITING_DELIVERY,
+            finishedAt: null,
+        },
+        data: {
+            status: ServiceOrderStatus.DELIVERED,
+            finishedAt: new Date(),
+            updatedAt: new Date(),
+        },
+    });
+
+    return result.count > 0;
+};
+
 // Reader
 const findById = async (id: string): Promise<ServiceOrderRecord | null> => {
     const prisma = getPrisma();
@@ -1064,6 +1081,7 @@ export default {
     completeExecutedItems,
     completeServiceExecutionIfAllItemsDone,
     areAllApprovedQuoteItemsExecutedByServiceOrderId,
+    deliverServiceOrderById,
     // Reader
     findById,
     list,

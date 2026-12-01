@@ -28,6 +28,7 @@ import {
     CreateServiceExecutionWithItemsInput,
     ServiceExecutionWithItems,
     CompleteServiceExecutionItemsInput,
+    DeliverServiceOrderInput,
 } from "./service-order.types.js";
 import { ServiceOrderStatus, QuoteStatus, QuoteItemDecision } from "./service-order.types.js";
 import { getPrisma } from "../../shared/config/database.js";
@@ -1118,6 +1119,46 @@ const completeServiceExecutionItems = async (input: CompleteServiceExecutionItem
     }
 };
 
+const deliverServiceOrder = async (input: DeliverServiceOrderInput): Promise<void> => {
+    const serviceOrder = await serviceOrderRepository.findById(input.serviceOrderId);
+    if (!serviceOrder) {
+        throw notFound({ message: "Service order not found" });
+    }
+
+    if (serviceOrder.status != ServiceOrderStatus.AWAITING_DELIVERY) {
+        throw conflict({ message: "Service order is not in AWAITING_DELIVERY status" });
+    }
+
+    try {
+        return await getPrisma().$transaction(async (tx) => {
+            const delivered = await serviceOrderRepository.deliverServiceOrderById(input.serviceOrderId, tx);
+            if (!delivered) {
+                throw conflict({ message: "Service order is no longer in AWAITING_DELIVERY" });
+            }
+
+            await serviceOrderRepository.createServiceOrderStatusHistory(
+                {
+                    serviceOrderId: input.serviceOrderId,
+                    fromStatus: ServiceOrderStatus.AWAITING_DELIVERY,
+                    toStatus: ServiceOrderStatus.DELIVERED,
+                    changeSource: "USER",
+                    changedById: input.deliveredById,
+                },
+                tx,
+            );
+        });
+    } catch (error) {
+        if (isForeignKeyConstraintOn(error, "changed_by")) {
+            throw unauthorized({
+                message: "Authenticated user no longer exists",
+                code: "USER_NOT_FOUND",
+            });
+        }
+
+        throw error;
+    }
+};
+
 export default {
     createServiceOrder,
     getServiceOrderById,
@@ -1147,4 +1188,5 @@ export default {
     finalizePreApprovedQuote,
     createServiceExecutionWithItems,
     completeServiceExecutionItems,
+    deliverServiceOrder,
 };

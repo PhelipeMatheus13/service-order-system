@@ -843,6 +843,57 @@ describe("Service Order Routes (Integration)", () => {
         });
     });
 
+    describe("POST /service-orders/:id/deliver", () => {
+        it("should deliver the service order successfully", async () => {
+            const { user, serviceOrder } = await new ServiceOrderBuilder(prisma)
+                .withUser({ role: "ATTENDANT" })
+                .withCustomer()
+                .withDevice()
+                .withServiceOrder({ status: "AWAITING_DELIVERY" })
+                .build();
+
+            const accessToken = generateAccessToken(user.id, "ATTENDANT");
+
+            const res = await request(app)
+                .post(`/service-orders/${serviceOrder!.id}/deliver`)
+                .set("Authorization", `Bearer ${accessToken}`);
+
+            expect(res.statusCode).toBe(200);
+            expect(res.body.success).toBe(true);
+            expect(res.body.message).toBe("Service order delivered successfully");
+
+            const soFound = await prisma.serviceOrder.findUnique({
+                where: { id: serviceOrder!.id },
+            });
+            expect(soFound?.status).toBe("DELIVERED");
+            expect(soFound?.finishedAt).toBeTruthy();
+            expect(soFound?.updatedAt).toBeTruthy();
+
+            const history = await prisma.serviceOrderStatusHistory.findFirst({
+                where: { serviceOrderId: serviceOrder!.id },
+                orderBy: { createdAt: "desc" },
+            });
+            expect(history?.fromStatus).toBe("AWAITING_DELIVERY");
+            expect(history?.toStatus).toBe("DELIVERED");
+            expect(history?.changeSource).toBe("USER");
+            expect(history?.changedById).toBe(user.id);
+        });
+
+        it("should return 401 when the access token is missing", async () => {
+            const { serviceOrder } = await new ServiceOrderBuilder(prisma)
+                .withUser({ role: "ATTENDANT" })
+                .withCustomer()
+                .withDevice()
+                .withServiceOrder({ status: "AWAITING_DELIVERY" })
+                .build();
+
+            const res = await request(app)
+                .post(`/service-orders/${serviceOrder!.id}/deliver`);
+
+            expect(res.statusCode).toBe(401);
+        });
+    });
+
     describe("GET /service-orders/:id", () => {
         it("should return the service order data", async () => {
             const { user, customer, device, serviceOrder } = await new ServiceOrderBuilder(prisma)

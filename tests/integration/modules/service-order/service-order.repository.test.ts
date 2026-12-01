@@ -3656,6 +3656,118 @@ describe("Service Order Repository (Integration)", () => {
                 expect(result).toBe(false);
             });
         });
+
+        describe("deliverServiceOrderById", () => {
+            it("should transition AWAITING_DELIVERY to DELIVERED, set finishedAt and updatedAt, and return true", async () => {
+                const { serviceOrder } = await new ServiceOrderBuilder(prisma)
+                    .withUser({ role: "ATTENDANT" })
+                    .withCustomer()
+                    .withDevice()
+                    .withServiceOrder({ status: "AWAITING_DELIVERY" })
+                    .build();
+
+                const serviceOrderId = serviceOrder!.id;
+
+                const before = await prisma.serviceOrder.findUnique({ where: { id: serviceOrderId } });
+                expect(before?.status).toBe("AWAITING_DELIVERY");
+                expect(before?.finishedAt).toBeNull();
+                expect(before?.updatedAt).toBeNull();
+
+                const delivered = await prisma.$transaction((tx) =>
+                    serviceOrderRepository.deliverServiceOrderById(serviceOrderId, tx),
+                );
+
+                expect(delivered).toBe(true);
+
+                const after = await prisma.serviceOrder.findUnique({ where: { id: serviceOrderId } });
+                expect(after?.status).toBe("DELIVERED");
+                expect(after?.finishedAt).toBeTruthy();
+                expect(after?.updatedAt).toBeTruthy();
+            });
+
+            it("should return false and leave the service order untouched when the status is not AWAITING_DELIVERY", async () => {
+                const { serviceOrder } = await new ServiceOrderBuilder(prisma)
+                    .withUser({ role: "ATTENDANT" })
+                    .withCustomer()
+                    .withDevice()
+                    .withServiceOrder({ status: "IN_MAINTENANCE" })
+                    .build();
+
+                const serviceOrderId = serviceOrder!.id;
+
+                const delivered = await prisma.$transaction((tx) =>
+                    serviceOrderRepository.deliverServiceOrderById(serviceOrderId, tx),
+                );
+
+                expect(delivered).toBe(false);
+
+                const after = await prisma.serviceOrder.findUnique({ where: { id: serviceOrderId } });
+                expect(after?.status).toBe("IN_MAINTENANCE");
+                expect(after?.finishedAt).toBeNull();
+                expect(after?.updatedAt).toBeNull();
+            });
+
+            it("should return false when the service order is AWAITING_DELIVERY but finishedAt is already set (inconsistent state)", async () => {
+                const { serviceOrder } = await new ServiceOrderBuilder(prisma)
+                    .withUser({ role: "ATTENDANT" })
+                    .withCustomer()
+                    .withDevice()
+                    .withServiceOrder({ status: "AWAITING_DELIVERY" })
+                    .build();
+
+                const serviceOrderId = serviceOrder!.id;
+
+                // Force the inconsistent state: AWAITING_DELIVERY + finishedAt set.
+                // The builder does not expose finishedAt, so we update it directly.
+                await prisma.serviceOrder.update({
+                    where: { id: serviceOrderId },
+                    data: { finishedAt: new Date() },
+                });
+
+                const delivered = await prisma.$transaction((tx) =>
+                    serviceOrderRepository.deliverServiceOrderById(serviceOrderId, tx),
+                );
+
+                expect(delivered).toBe(false);
+
+                const after = await prisma.serviceOrder.findUnique({ where: { id: serviceOrderId } });
+                expect(after?.status).toBe("AWAITING_DELIVERY");
+            });
+
+            it("should return false when the service order does not exist", async () => {
+                const delivered = await prisma.$transaction((tx) =>
+                    serviceOrderRepository.deliverServiceOrderById(
+                        "00000000-0000-0000-0000-000000000000",
+                        tx,
+                    ),
+                );
+
+                expect(delivered).toBe(false);
+            });
+
+            it("should rollback when the transaction throws", async () => {
+                const { serviceOrder } = await new ServiceOrderBuilder(prisma)
+                    .withUser({ role: "ATTENDANT" })
+                    .withCustomer()
+                    .withDevice()
+                    .withServiceOrder({ status: "AWAITING_DELIVERY" })
+                    .build();
+
+                const serviceOrderId = serviceOrder!.id;
+
+                await expect(
+                    prisma.$transaction(async (tx) => {
+                        await serviceOrderRepository.deliverServiceOrderById(serviceOrderId, tx);
+                        throw new Error("rollback");
+                    }),
+                ).rejects.toThrow("rollback");
+
+                const after = await prisma.serviceOrder.findUnique({ where: { id: serviceOrderId } });
+                expect(after?.status).toBe("AWAITING_DELIVERY");
+                expect(after?.finishedAt).toBeNull();
+                expect(after?.updatedAt).toBeNull();
+            });
+        });
     });
 
     describe("Reader repository", () => {

@@ -332,6 +332,19 @@ const completeServiceExecutionItems = asyncHandler(async (req, res) => {
 });
 
 
+const deliverServiceOrder = asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    if (!id) throw badRequest({ message: "Service order ID is required" });
+    await serviceOrderService.deliverServiceOrder({
+        serviceOrderId: String(id),
+        deliveredById: String(req.user?.id),
+    });
+    res.status(200).json({
+        success: true,
+        message: "Service order delivered successfully",
+    });
+});
+
 export default {
     createServiceOrder,
     getServiceOrderById,
@@ -360,4 +373,5 @@ export default {
     finalizePreApprovedQuote,
     createServiceExecutionWithItems,
     completeServiceExecutionItems,
+    deliverServiceOrder,
 };

@@ -1896,4 +1896,55 @@ describe("Service Order Controller (Unit)", () => {
             expect(res.status).not.toHaveBeenCalled();
         });
     });
+
+    describe("deliverServiceOrder", () => {
+        it("should return 200 on successful delivery", async () => {
+            req.params.id = "uuid-service-order-123";
+            req.user = { id: "uuid-user-123" };
+
+            vi.mocked(serviceOrderService).deliverServiceOrder.mockResolvedValue(undefined);
+
+            await serviceOrderController.deliverServiceOrder(req, res, next);
+
+            expect(serviceOrderService.deliverServiceOrder).toHaveBeenCalledWith({
+                serviceOrderId: "uuid-service-order-123",
+                deliveredById: "uuid-user-123",
+            });
+
+            expect(res.status).toHaveBeenCalledWith(200);
+            expect(res.json).toHaveBeenCalledWith({
+                success: true,
+                message: "Service order delivered successfully",
+            });
+            expect(next).not.toHaveBeenCalled();
+        });
+
+        it("should call next with badRequest error if id is missing", async () => {
+            req.params = {};
+            req.user = { id: "uuid-user-123" };
+
+            await serviceOrderController.deliverServiceOrder(req, res, next);
+
+            expect(next).toHaveBeenCalledWith(expect.objectContaining({
+                statusCode: 400,
+                code: "BAD_REQUEST",
+                message: "Service order ID is required",
+            }));
+            expect(serviceOrderService.deliverServiceOrder).not.toHaveBeenCalled();
+            expect(res.status).not.toHaveBeenCalled();
+        });
+
+        it("should propagate error when service fails", async () => {
+            req.params.id = "uuid-service-order-123";
+            req.user = { id: "uuid-user-123" };
+
+            const error = new Error("Service error");
+            vi.mocked(serviceOrderService).deliverServiceOrder.mockRejectedValue(error);
+
+            await serviceOrderController.deliverServiceOrder(req, res, next);
+
+            expect(next).toHaveBeenCalledWith(error);
+            expect(res.status).not.toHaveBeenCalled();
+        });
+    });
 });

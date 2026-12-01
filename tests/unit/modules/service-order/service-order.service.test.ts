@@ -30,6 +30,7 @@ import {
     CreateServiceExecutionWithItemsInput,
     ServiceExecutionWithItems,
     CompleteServiceExecutionItemsInput,
+    DeliverServiceOrderInput,
 } from "../../../../src/modules/service-order/service-order.types.js";
 // (shared)
 import { getPrisma } from "../../../../src/shared/config/database.js";
@@ -4256,6 +4257,173 @@ describe("Service Order Service (Unit)", () => {
             await serviceOrderService.completeServiceExecutionItems(adminInput);
 
             expect(serviceOrderRepository.completeExecutedItems).toHaveBeenCalledWith(validInput.executedItemIds, tx);
+        });
+    });
+
+    describe("deliverServiceOrder", () => {
+        const validInput: DeliverServiceOrderInput = {
+            serviceOrderId: "uuid-service-order-123",
+            deliveredById: "uuid-user-123",
+        };
+
+        const mockServiceOrderRecord = {
+            id: validInput.serviceOrderId,
+            customerId: "uuid-customer-123",
+            deviceId: "uuid-device-123",
+            reportedProblem: "Screen is cracked and touch is not responding.",
+            status: "AWAITING_DELIVERY",
+            createdById: "uuid-user-456",
+            cancelledAt: null,
+            cancelReason: null,
+            finishedAt: null,
+            createdAt: new Date(),
+            updatedAt: null,
+        } as ServiceOrderRecord;
+
+        const setupDeliverServiceOrderMocks = () => {
+            const tx = {} as any;
+
+            vi.mocked(serviceOrderRepository.findById).mockResolvedValue(mockServiceOrderRecord);
+            vi.mocked(getPrisma).mockReturnValue({
+                $transaction: vi.fn(async (callback) => callback(tx)),
+            } as any);
+            vi.mocked(serviceOrderRepository.deliverServiceOrderById).mockResolvedValue(true);
+            vi.mocked(serviceOrderRepository.createServiceOrderStatusHistory).mockResolvedValue({
+                id: "uuid-history-123",
+                serviceOrderId: mockServiceOrderRecord.id,
+                fromStatus: "AWAITING_DELIVERY",
+                toStatus: "DELIVERED",
+                changeSource: "USER",
+                changedById: validInput.deliveredById,
+                createdAt: new Date(),
+            });
+
+            return { tx };
+        };
+
+        it("should throw if serviceOrderRepository.findById fails", async () => {
+            const error = new Error("fake error");
+            vi.mocked(serviceOrderRepository.findById).mockRejectedValue(error);
+
+            await expect(serviceOrderService.deliverServiceOrder(validInput))
+                .rejects.toThrow(error);
+
+            expect(getPrisma).not.toHaveBeenCalled();
+        });
+
+        it("should throw NOT_FOUND if service order does not exist", async () => {
+            vi.mocked(serviceOrderRepository.findById).mockResolvedValue(null);
+
+            await expect(serviceOrderService.deliverServiceOrder(validInput))
+                .rejects.toMatchObject({
+                    statusCode: 404,
+                    message: "Service order not found",
+                });
+
+            expect(getPrisma).not.toHaveBeenCalled();
+        });
+
+        it("should throw CONFLICT if service order is not AWAITING_DELIVERY", async () => {
+            vi.mocked(serviceOrderRepository.findById).mockResolvedValue({
+                ...mockServiceOrderRecord,
+                status: "IN_MAINTENANCE",
+            });
+
+            await expect(serviceOrderService.deliverServiceOrder(validInput))
+                .rejects.toMatchObject({
+                    statusCode: 409,
+                    message: "Service order is not in AWAITING_DELIVERY status",
+                });
+
+            expect(getPrisma).not.toHaveBeenCalled();
+        });
+
+        it("should throw CONFLICT if deliverServiceOrderById returns false (race condition)", async () => {
+            const { tx } = setupDeliverServiceOrderMocks();
+            vi.mocked(serviceOrderRepository.deliverServiceOrderById).mockResolvedValue(false);
+
+            await expect(serviceOrderService.deliverServiceOrder(validInput))
+                .rejects.toMatchObject({
+                    statusCode: 409,
+                    message: "Service order is no longer in AWAITING_DELIVERY",
+                });
+
+            expect(serviceOrderRepository.deliverServiceOrderById).toHaveBeenCalledWith(
+                validInput.serviceOrderId,
+                tx,
+            );
+            expect(serviceOrderRepository.createServiceOrderStatusHistory).not.toHaveBeenCalled();
+        });
+
+        it("should propagate error when createServiceOrderStatusHistory fails", async () => {
+            const { tx } = setupDeliverServiceOrderMocks();
+            const error = new Error("fake error");
+            vi.mocked(serviceOrderRepository.createServiceOrderStatusHistory).mockRejectedValue(error);
+
+            await expect(serviceOrderService.deliverServiceOrder(validInput))
+                .rejects.toThrow(error);
+
+            expect(serviceOrderRepository.createServiceOrderStatusHistory).toHaveBeenCalledWith(
+                {
+                    serviceOrderId: validInput.serviceOrderId,
+                    fromStatus: "AWAITING_DELIVERY",
+                    toStatus: "DELIVERED",
+                    changeSource: "USER",
+                    changedById: validInput.deliveredById,
+                },
+                tx,
+            );
+        });
+
+        it("should throw UNAUTHORIZED if changed_by foreign key is violated", async () => {
+            const dbError = new Error("Foreign key constraint failed");
+            setupDeliverServiceOrderMocks();
+            vi.mocked(serviceOrderRepository.createServiceOrderStatusHistory).mockRejectedValue(dbError);
+            vi.mocked(isForeignKeyConstraintOn).mockImplementation(
+                (_error, field) => field === "changed_by",
+            );
+
+            await expect(serviceOrderService.deliverServiceOrder(validInput))
+                .rejects.toMatchObject({
+                    statusCode: 401,
+                    code: "USER_NOT_FOUND",
+                    message: "Authenticated user no longer exists",
+                });
+
+            expect(isForeignKeyConstraintOn).toHaveBeenCalledWith(dbError, "changed_by");
+        });
+
+        it("should propagate error if it is not a known constraint violation", async () => {
+            const error = new Error("fake error");
+            setupDeliverServiceOrderMocks();
+            vi.mocked(serviceOrderRepository.deliverServiceOrderById).mockRejectedValue(error);
+            vi.mocked(isForeignKeyConstraintOn).mockReturnValue(false);
+
+            await expect(serviceOrderService.deliverServiceOrder(validInput))
+                .rejects.toThrow(error);
+        });
+
+        it("should deliver the service order and record the status history in a transaction", async () => {
+            const { tx } = setupDeliverServiceOrderMocks();
+
+            await expect(serviceOrderService.deliverServiceOrder(validInput))
+                .resolves.toBeUndefined();
+
+            expect(serviceOrderRepository.findById).toHaveBeenCalledWith(validInput.serviceOrderId);
+            expect(serviceOrderRepository.deliverServiceOrderById).toHaveBeenCalledWith(
+                validInput.serviceOrderId,
+                tx,
+            );
+            expect(serviceOrderRepository.createServiceOrderStatusHistory).toHaveBeenCalledWith(
+                {
+                    serviceOrderId: validInput.serviceOrderId,
+                    fromStatus: "AWAITING_DELIVERY",
+                    toStatus: "DELIVERED",
+                    changeSource: "USER",
+                    changedById: validInput.deliveredById,
+                },
+                tx,
+            );
         });
     });
 });
