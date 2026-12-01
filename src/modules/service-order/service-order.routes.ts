@@ -25,6 +25,9 @@ import {
     createPreApprovedServiceOrderSchema,
     createPreApprovedServiceOrderResponseSchema,
     createPreApprovedQuoteItemAndComponentsSchema,
+    createServiceExecutionWithItemsSchema,
+    serviceExecutionWithItemsSchema,
+    CompleteServiceExecutionItemsSchema,
 } from "./service-order.schemas.js";
 import serviceOrderController from "./service-order.controller.js";
 
@@ -549,6 +552,117 @@ registry.registerPath({
     }
 });
 router.post("/quotes/:id/pre-approved/finalize", checkAccessToken, authorize("ADMIN", "ATTENDANT"), serviceOrderController.finalizePreApprovedQuote);
+
+registry.registerPath({
+    tags: ["Service-execution"],
+    method: "post",
+    path: "/service-orders/{id}/service-executions",
+    summary: "Create a service execution with items (requires ADMIN or TECHNICIAN role)",
+    security: [{ bearerAuth: [] }],
+    request: {
+        params: z.object({ id: z.string() }),
+        body: {
+            content: { "application/json": { schema: createServiceExecutionWithItemsSchema } },
+        },
+    },
+    responses: {
+        201: {
+            description: "Service execution with items created successfully",
+            content: {
+                "application/json": {
+                    schema: z.object({
+                        success: z.boolean().openapi({ example: true }),
+                        data: serviceExecutionWithItemsSchema,
+                        message: z.string().openapi({ example: "Service execution with items created successfully" }),
+                    }),
+                },
+            },
+        },
+        400: { $ref: "#/components/responses/missingServiceOrderIdError" },
+        401: {
+            description: "Authentication failed or because the authenticated user no longer exists",
+            content: {
+                "application/json": {
+                    schema: errorSchema,
+                    examples: {
+                        missingAccessToken: { $ref: "#/components/examples/missingAccessToken" },
+                        invalidAccessToken: { $ref: "#/components/examples/invalidAccessToken" },
+                        accessTokenExpired: { $ref: "#/components/examples/accessTokenExpired" },
+                        authenticatedUserNoLongerExists: { $ref: "#/components/examples/authenticatedUserNoLongerExists" },
+                    },
+                },
+            },
+        },
+        404: { $ref: "#/components/responses/serviceOrderNotFoundError" },
+        409: { $ref: "#/components/responses/createServiceExecutionWithItemsConflictError" },
+        422: { $ref: "#/components/responses/createServiceExecutionWithItemsValidationError" },
+        500: { $ref: "#/components/responses/internalError" },
+    }
+});
+router.post("/:id/service-executions", checkAccessToken, authorize("ADMIN", "TECHNICIAN"), validate(createServiceExecutionWithItemsSchema), serviceOrderController.createServiceExecutionWithItems);
+
+registry.registerPath({
+    tags: ["Service-execution"],
+    method: "post",
+    path: "/service-orders/service-executions/{id}/items/complete",
+    summary: "Complete executed items of a service execution (requires ADMIN or TECHNICIAN role)",
+    security: [{ bearerAuth: [] }],
+    request: {
+        params: z.object({ id: z.string() }),
+        body: {
+            content: { "application/json": { schema: CompleteServiceExecutionItemsSchema } },
+        },
+    },
+    responses: {
+        200: {
+            description: "Service execution items completed successfully",
+            content: {
+                "application/json": {
+                    schema: z.object({
+                        success: z.boolean().openapi({ example: true }),
+                        message: z.string().openapi({ example: "Service execution items completed successfully" }),
+                    }),
+                },
+            },
+        },
+        400: { $ref: "#/components/responses/missingServiceExecutionIdError" },
+        401: {
+            description: "Authentication failed or because the authenticated user no longer exists",
+            content: {
+                "application/json": {
+                    schema: errorSchema,
+                    examples: {
+                        missingAccessToken: { $ref: "#/components/examples/missingAccessToken" },
+                        invalidAccessToken: { $ref: "#/components/examples/invalidAccessToken" },
+                        accessTokenExpired: { $ref: "#/components/examples/accessTokenExpired" },
+                        authenticatedUserNoLongerExists: { $ref: "#/components/examples/authenticatedUserNoLongerExists" },
+
+                    },
+                },
+            },
+        },
+        403: {
+            description: "Forbidden — only the technician who started the execution or an ADMIN can complete its items",
+            content: {
+                "application/json": {
+                    schema: errorSchema,
+                    example: {
+                        success: false,
+                        error: {
+                            code: "FORBIDDEN",
+                            message: "Only the technician who started this execution or an ADMIN can complete its items",
+                        },
+                    },
+                },
+            },
+        },
+        404: { $ref: "#/components/responses/serviceExecutionNotFoundError" },
+        409: { $ref: "#/components/responses/completeServiceExecutionItemsConflictError" },
+        422: { $ref: "#/components/responses/completeServiceExecutionItemsValidationError" },
+        500: { $ref: "#/components/responses/internalError" },
+    }
+});
+router.post("/service-executions/:id/items/complete", checkAccessToken, authorize("ADMIN", "TECHNICIAN"), validate(CompleteServiceExecutionItemsSchema), serviceOrderController.completeServiceExecutionItems);
 
 // GET 
 registry.registerPath({

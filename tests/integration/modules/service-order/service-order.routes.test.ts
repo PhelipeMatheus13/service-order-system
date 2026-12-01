@@ -24,6 +24,9 @@ describe("Service Order Routes (Integration)", () => {
     });
 
     beforeEach(async () => {
+        await prisma.executedItem.deleteMany();
+        await prisma.serviceExecution.deleteMany();
+        await prisma.outboxQuote.deleteMany();
         await prisma.finding.deleteMany();
         await prisma.diagnosis.deleteMany();
         await prisma.serviceOrderStatusHistory.deleteMany();
@@ -662,6 +665,179 @@ describe("Service Order Routes (Integration)", () => {
 
             const res = await request(app)
                 .post(`/service-orders/quotes/${quotes[0]!.id}/pre-approved/finalize`);
+
+            expect(res.statusCode).toBe(401);
+        });
+    });
+
+    describe("POST /service-orders/:id/service-executions", () => {
+        it("should create a service execution with items successfully", async () => {
+            const { user, serviceOrder, quoteItems } = await new ServiceOrderBuilder(prisma)
+                .withUser({ role: "TECHNICIAN" })
+                .withCustomer()
+                .withDevice()
+                .withServiceOrder({ status: "AWAITING_MAINTENANCE" })
+                .withQuote({
+                    status: "DECIDED",
+                    submittedAt: new Date(),
+                    respondedAt: new Date(),
+                })
+                .withQuoteItem({ description: "Battery replacement", decision: "APPROVED" })
+                .withQuoteItem({ description: "Screen replacement", decision: "APPROVED" })
+                .build();
+
+            const accessToken = generateAccessToken(user.id, "TECHNICIAN");
+
+            const res = await request(app)
+                .post(`/service-orders/${serviceOrder!.id}/service-executions`)
+                .set("Authorization", `Bearer ${accessToken}`)
+                .send({
+                    quoteItemIds: [quoteItems[0]!.id, quoteItems[1]!.id],
+                });
+
+            expect(res.statusCode).toBe(201);
+            expect(res.body.success).toBe(true);
+            expect(res.body.message).toBe("Service execution with items created successfully");
+            expect(res.body.data).toMatchObject({
+                serviceOrderId: serviceOrder!.id,
+                performedById: user.id,
+            });
+            expect(res.body.data.id).toBeTruthy();
+            expect(res.body.data.executedItems).toHaveLength(2);
+            expect(res.body.data.executedItems.map((i: any) => i.quoteItemId).sort())
+                .toEqual([quoteItems[0]!.id, quoteItems[1]!.id].sort());
+
+            // Execution persisted
+            const executionFound = await prisma.serviceExecution.findUnique({
+                where: { id: res.body.data.id },
+                include: { executedItems: true },
+            });
+            expect(executionFound).not.toBeNull();
+            expect(executionFound?.executedItems).toHaveLength(2);
+
+            // SO transitioned AWAITING_MAINTENANCE → IN_MAINTENANCE
+            const soFound = await prisma.serviceOrder.findUnique({
+                where: { id: serviceOrder!.id },
+            });
+            expect(soFound?.status).toBe("IN_MAINTENANCE");
+
+            // History recorded the transition
+            const history = await prisma.serviceOrderStatusHistory.findFirst({
+                where: { serviceOrderId: serviceOrder!.id },
+                orderBy: { createdAt: "desc" },
+            });
+            expect(history?.fromStatus).toBe("AWAITING_MAINTENANCE");
+            expect(history?.toStatus).toBe("IN_MAINTENANCE");
+            expect(history?.changeSource).toBe("USER");
+            expect(history?.changedById).toBe(user.id);
+        });
+
+        it("should return 401 when the access token is missing", async () => {
+            const { serviceOrder, quoteItems } = await new ServiceOrderBuilder(prisma)
+                .withUser({ role: "TECHNICIAN" })
+                .withCustomer()
+                .withDevice()
+                .withServiceOrder({ status: "AWAITING_MAINTENANCE" })
+                .withQuote({
+                    status: "DECIDED",
+                    submittedAt: new Date(),
+                    respondedAt: new Date(),
+                })
+                .withQuoteItem({ description: "Battery replacement", decision: "APPROVED" })
+                .build();
+
+            const res = await request(app)
+                .post(`/service-orders/${serviceOrder!.id}/service-executions`)
+                .send({
+                    quoteItemIds: [quoteItems[0]!.id],
+                });
+
+            expect(res.statusCode).toBe(401);
+        });
+    });
+
+    describe("POST /service-orders/service-executions/:id/items/complete", () => {
+        it("should complete all executed items and move the service order to AWAITING_DELIVERY", async () => {
+            const { user, serviceOrder, serviceExecution, executedItems } =
+                await new ServiceOrderBuilder(prisma)
+                    .withUser({ role: "TECHNICIAN" })
+                    .withCustomer()
+                    .withDevice()
+                    .withServiceOrder({ status: "IN_MAINTENANCE" })
+                    .withQuote({
+                        status: "DECIDED",
+                        submittedAt: new Date(),
+                        respondedAt: new Date(),
+                    })
+                    .withQuoteItem({ description: "Battery replacement", decision: "APPROVED" })
+                    .withQuoteItem({ description: "Screen replacement", decision: "APPROVED" })
+                    .withExecutedItem({ quoteItemIndex: 0 })
+                    .withExecutedItem({ quoteItemIndex: 1 })
+                    .build();
+
+            const accessToken = generateAccessToken(user.id, "TECHNICIAN");
+
+            const res = await request(app)
+                .post(`/service-orders/service-executions/${serviceExecution!.id}/items/complete`)
+                .set("Authorization", `Bearer ${accessToken}`)
+                .send({
+                    executedItemIds: executedItems.map((i) => i.id),
+                });
+
+            expect(res.statusCode).toBe(200);
+            expect(res.body.success).toBe(true);
+            expect(res.body.message).toBe("Service execution items completed successfully");
+
+            // Executed items are completed
+            const itemsAfter = await prisma.executedItem.findMany({
+                where: { id: { in: executedItems.map((i) => i.id) } },
+            });
+            for (const item of itemsAfter) {
+                expect(item.completedAt).toBeTruthy();
+            }
+
+            // Service execution completed (all executed items are done)
+            const executionAfter = await prisma.serviceExecution.findUnique({
+                where: { id: serviceExecution!.id },
+            });
+            expect(executionAfter?.completedAt).toBeTruthy();
+
+            // All approved quote items are executed → SO transitions to AWAITING_DELIVERY
+            const soAfter = await prisma.serviceOrder.findUnique({
+                where: { id: serviceOrder!.id },
+            });
+            expect(soAfter?.status).toBe("AWAITING_DELIVERY");
+
+            const history = await prisma.serviceOrderStatusHistory.findFirst({
+                where: { serviceOrderId: serviceOrder!.id },
+                orderBy: { createdAt: "desc" },
+            });
+            expect(history?.fromStatus).toBe("IN_MAINTENANCE");
+            expect(history?.toStatus).toBe("AWAITING_DELIVERY");
+            expect(history?.changeSource).toBe("USER");
+            expect(history?.changedById).toBe(user.id);
+        });
+
+        it("should return 401 when the access token is missing", async () => {
+            const { serviceExecution, executedItems } = await new ServiceOrderBuilder(prisma)
+                .withUser({ role: "TECHNICIAN" })
+                .withCustomer()
+                .withDevice()
+                .withServiceOrder({ status: "IN_MAINTENANCE" })
+                .withQuote({
+                    status: "DECIDED",
+                    submittedAt: new Date(),
+                    respondedAt: new Date(),
+                })
+                .withQuoteItem({ description: "Battery replacement", decision: "APPROVED" })
+                .withExecutedItem({ quoteItemIndex: 0 })
+                .build();
+
+            const res = await request(app)
+                .post(`/service-orders/service-executions/${serviceExecution!.id}/items/complete`)
+                .send({
+                    executedItemIds: [executedItems[0]!.id],
+                });
 
             expect(res.statusCode).toBe(401);
         });

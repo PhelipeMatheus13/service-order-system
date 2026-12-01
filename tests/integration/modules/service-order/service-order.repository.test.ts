@@ -20,6 +20,7 @@ import type {
     CreatePreApprovedServiceOrderData,
     CreatePreApprovedQuoteData,
     CreatePreApprovedQuoteItemAndComponentsInput,
+    CreateServiceExecutionWithItemsInput,
 } from "../../../../src/modules/service-order/service-order.types.js";
 // (shared / infra)
 import { PrismaClient } from "../../../../src/generated/prisma/client.js";
@@ -45,6 +46,8 @@ describe("Service Order Repository (Integration)", () => {
     });
 
     beforeEach(async () => {
+        await prisma.executedItem.deleteMany();
+        await prisma.serviceExecution.deleteMany();
         await prisma.outboxQuote.deleteMany();
         await prisma.finding.deleteMany();
         await prisma.diagnosis.deleteMany();
@@ -3315,6 +3318,344 @@ describe("Service Order Repository (Integration)", () => {
                 expect(after?.updatedAt).toBeNull();
             });
         });
+
+        describe("createServiceExecutionWithItems", () => {
+            it("should create a service execution with the given executed items", async () => {
+                const { user, serviceOrder, quoteItems } = await new ServiceOrderBuilder(prisma)
+                    .withUser({ role: "TECHNICIAN" })
+                    .withCustomer()
+                    .withDevice()
+                    .withServiceOrder({ status: "AWAITING_MAINTENANCE" })
+                    .withQuote({
+                        status: "DECIDED",
+                        submittedAt: new Date(),
+                        respondedAt: new Date(),
+                    })
+                    .withQuoteItem({ description: "Battery replacement" })
+                    .withQuoteItem({ description: "Screen replacement" })
+                    .build();
+
+                const input: CreateServiceExecutionWithItemsInput = {
+                    serviceOrderId: serviceOrder!.id,
+                    performedById: user.id,
+                    quoteItemIds: [quoteItems[0]!.id, quoteItems[1]!.id],
+                };
+
+                const executionCreated = await prisma.$transaction((tx) =>
+                    serviceOrderRepository.createServiceExecutionWithItems(input, tx),
+                );
+
+                expect(executionCreated).toBeTruthy();
+                expect(executionCreated.serviceOrderId).toBe(serviceOrder!.id);
+                expect(executionCreated.performedById).toBe(user.id);
+                expect(executionCreated.executedItems).toHaveLength(2);
+                expect(executionCreated.executedItems.map((i) => i.quoteItemId).sort())
+                    .toEqual([quoteItems[0]!.id, quoteItems[1]!.id].sort());
+
+                const found = await prisma.serviceExecution.findUnique({
+                    where: { id: executionCreated.id },
+                    include: { executedItems: true },
+                });
+                expect(found).not.toBeNull();
+                expect(found?.executedItems).toHaveLength(2);
+            });
+
+            it("should throw when a quote item is already executed (unique constraint)", async () => {
+                const { user, serviceOrder, quoteItems } = await new ServiceOrderBuilder(prisma)
+                    .withUser({ role: "TECHNICIAN" })
+                    .withCustomer()
+                    .withDevice()
+                    .withServiceOrder({ status: "AWAITING_MAINTENANCE" })
+                    .withQuote({
+                        status: "DECIDED",
+                        submittedAt: new Date(),
+                        respondedAt: new Date(),
+                    })
+                    .withQuoteItem({ description: "Battery replacement" })
+                    .withExecutedItem({}) // already executed — unique on quote_item_id holds
+                    .build();
+
+                const input: CreateServiceExecutionWithItemsInput = {
+                    serviceOrderId: serviceOrder!.id,
+                    performedById: user.id,
+                    quoteItemIds: [quoteItems[0]!.id],
+                };
+
+                await expect(
+                    prisma.$transaction((tx) =>
+                        serviceOrderRepository.createServiceExecutionWithItems(input, tx),
+                    ),
+                ).rejects.toThrow();
+
+                // Only the one execution/item from the builder exists — the failed
+                // attempt must not have persisted anything.
+                expect(await prisma.serviceExecution.count()).toBe(1);
+                expect(await prisma.executedItem.count()).toBe(1);
+            });
+
+            it("should rollback when the transaction throws", async () => {
+                const { user, serviceOrder, quoteItems } = await new ServiceOrderBuilder(prisma)
+                    .withUser({ role: "TECHNICIAN" })
+                    .withCustomer()
+                    .withDevice()
+                    .withServiceOrder({ status: "AWAITING_MAINTENANCE" })
+                    .withQuote({
+                        status: "DECIDED",
+                        submittedAt: new Date(),
+                        respondedAt: new Date(),
+                    })
+                    .withQuoteItem({ description: "Battery replacement" })
+                    .build();
+
+                const input: CreateServiceExecutionWithItemsInput = {
+                    serviceOrderId: serviceOrder!.id,
+                    performedById: user.id,
+                    quoteItemIds: [quoteItems[0]!.id],
+                };
+
+                await expect(
+                    prisma.$transaction(async (tx) => {
+                        await serviceOrderRepository.createServiceExecutionWithItems(input, tx);
+                        throw new Error("rollback");
+                    }),
+                ).rejects.toThrow("rollback");
+
+                expect(await prisma.serviceExecution.count()).toBe(0);
+                expect(await prisma.executedItem.count()).toBe(0);
+            });
+        });
+
+        describe("completeExecutedItems", () => {
+            it("should only complete items whose completedAt is null and return the matching count", async () => {
+                const alreadyCompletedAt = new Date("2026-01-01T00:00:00Z");
+
+                const { executedItems } = await new ServiceOrderBuilder(prisma)
+                    .withUser({ role: "TECHNICIAN" })
+                    .withCustomer()
+                    .withDevice()
+                    .withServiceOrder({ status: "AWAITING_MAINTENANCE" })
+                    .withQuote({
+                        status: "DECIDED",
+                        submittedAt: new Date(),
+                        respondedAt: new Date(),
+                    })
+                    .withQuoteItem({ description: "Battery replacement", decision: "APPROVED" })
+                    .withQuoteItem({ description: "Screen replacement", decision: "APPROVED" })
+                    .withExecutedItem({ quoteItemIndex: 0, completedAt: alreadyCompletedAt })
+                    .withExecutedItem({ quoteItemIndex: 1 })
+                    .build();
+
+                const ids = executedItems.map((i) => i.id);
+
+                const count = await prisma.$transaction((tx) =>
+                    serviceOrderRepository.completeExecutedItems(ids, tx),
+                );
+
+                // Only the pending item was touched — count reflects rows actually updated.
+                expect(count).toBe(1);
+
+                const alreadyCompleted = await prisma.executedItem.findUnique({
+                    where: { id: executedItems[0]!.id },
+                });
+                expect(alreadyCompleted?.completedAt).toEqual(alreadyCompletedAt);
+
+                const newlyCompleted = await prisma.executedItem.findUnique({
+                    where: { id: executedItems[1]!.id },
+                });
+                expect(newlyCompleted?.completedAt).toBeTruthy();
+                expect(newlyCompleted?.completedAt).not.toEqual(alreadyCompletedAt);
+            });
+
+            it("should return 0 when none of the ids exist", async () => {
+                const count = await prisma.$transaction((tx) =>
+                    serviceOrderRepository.completeExecutedItems(
+                        ["00000000-0000-0000-0000-000000000000"],
+                        tx,
+                    ),
+                );
+
+                expect(count).toBe(0);
+            });
+        });
+
+        describe("completeServiceExecutionIfAllItemsDone", () => {
+            it("should complete the service execution when all executed items are already completed", async () => {
+                const { serviceExecution } = await new ServiceOrderBuilder(prisma)
+                    .withUser({ role: "TECHNICIAN" })
+                    .withCustomer()
+                    .withDevice()
+                    .withServiceOrder({ status: "IN_MAINTENANCE" })
+                    .withQuote({
+                        status: "DECIDED",
+                        submittedAt: new Date(),
+                        respondedAt: new Date(),
+                    })
+                    .withQuoteItem({ description: "Battery replacement", decision: "APPROVED" })
+                    .withQuoteItem({ description: "Screen replacement", decision: "APPROVED" })
+                    .withExecutedItem({ quoteItemIndex: 0, completedAt: new Date() })
+                    .withExecutedItem({ quoteItemIndex: 1, completedAt: new Date() })
+                    .build();
+
+                const result = await prisma.$transaction((tx) =>
+                    serviceOrderRepository.completeServiceExecutionIfAllItemsDone(serviceExecution!.id, tx),
+                );
+
+                expect(result).toBe(true);
+
+                const after = await prisma.serviceExecution.findUnique({
+                    where: { id: serviceExecution!.id },
+                });
+                expect(after?.completedAt).toBeTruthy();
+            });
+
+            it("should return false and leave the execution untouched when at least one executed item is still pending", async () => {
+                const { serviceExecution } = await new ServiceOrderBuilder(prisma)
+                    .withUser({ role: "TECHNICIAN" })
+                    .withCustomer()
+                    .withDevice()
+                    .withServiceOrder({ status: "IN_MAINTENANCE" })
+                    .withQuote({
+                        status: "DECIDED",
+                        submittedAt: new Date(),
+                        respondedAt: new Date(),
+                    })
+                    .withQuoteItem({ description: "Battery replacement", decision: "APPROVED" })
+                    .withQuoteItem({ description: "Screen replacement", decision: "APPROVED" })
+                    .withExecutedItem({ quoteItemIndex: 0, completedAt: new Date() })
+                    .withExecutedItem({ quoteItemIndex: 1 }) // still pending
+                    .build();
+
+                const result = await prisma.$transaction((tx) =>
+                    serviceOrderRepository.completeServiceExecutionIfAllItemsDone(serviceExecution!.id, tx),
+                );
+
+                expect(result).toBe(false);
+
+                const after = await prisma.serviceExecution.findUnique({
+                    where: { id: serviceExecution!.id },
+                });
+                expect(after?.completedAt).toBeNull();
+            });
+
+            it("should return false when the service execution does not exist", async () => {
+                const result = await prisma.$transaction((tx) =>
+                    serviceOrderRepository.completeServiceExecutionIfAllItemsDone(
+                        "00000000-0000-0000-0000-000000000000",
+                        tx,
+                    ),
+                );
+
+                expect(result).toBe(false);
+            });
+        });
+
+        describe("areAllApprovedQuoteItemsExecutedByServiceOrderId", () => {
+            it("should return true when every approved item is executed and completed", async () => {
+                const { serviceOrder } = await new ServiceOrderBuilder(prisma)
+                    .withUser({ role: "TECHNICIAN" })
+                    .withCustomer()
+                    .withDevice()
+                    .withServiceOrder({ status: "IN_MAINTENANCE" })
+                    .withQuote({
+                        status: "DECIDED",
+                        submittedAt: new Date(),
+                        respondedAt: new Date(),
+                    })
+                    .withQuoteItem({ description: "Battery replacement", decision: "APPROVED" })
+                    .withQuoteItem({ description: "Screen replacement", decision: "APPROVED" })
+                    .withExecutedItem({ quoteItemIndex: 0, completedAt: new Date() })
+                    .withExecutedItem({ quoteItemIndex: 1, completedAt: new Date() })
+                    .build();
+
+                const result = await prisma.$transaction((tx) =>
+                    serviceOrderRepository.areAllApprovedQuoteItemsExecutedByServiceOrderId(
+                        serviceOrder!.id,
+                        tx,
+                    ),
+                );
+
+                expect(result).toBe(true);
+            });
+
+            it("should return false when there are no approved quote items", async () => {
+                const { serviceOrder } = await new ServiceOrderBuilder(prisma)
+                    .withUser({ role: "TECHNICIAN" })
+                    .withCustomer()
+                    .withDevice()
+                    .withServiceOrder({ status: "IN_MAINTENANCE" })
+                    .withQuote({
+                        status: "DECIDED",
+                        submittedAt: new Date(),
+                        respondedAt: new Date(),
+                    })
+                    .withQuoteItem({ description: "Item A", decision: "PENDING" })
+                    .withQuoteItem({ description: "Item B", decision: "DECLINED" })
+                    .build();
+
+                const result = await prisma.$transaction((tx) =>
+                    serviceOrderRepository.areAllApprovedQuoteItemsExecutedByServiceOrderId(
+                        serviceOrder!.id,
+                        tx,
+                    ),
+                );
+
+                expect(result).toBe(false);
+            });
+
+            it("should return false when an approved item has not been executed", async () => {
+                const { serviceOrder } = await new ServiceOrderBuilder(prisma)
+                    .withUser({ role: "TECHNICIAN" })
+                    .withCustomer()
+                    .withDevice()
+                    .withServiceOrder({ status: "IN_MAINTENANCE" })
+                    .withQuote({
+                        status: "DECIDED",
+                        submittedAt: new Date(),
+                        respondedAt: new Date(),
+                    })
+                    .withQuoteItem({ description: "Battery replacement", decision: "APPROVED" })
+                    .withQuoteItem({ description: "Screen replacement", decision: "APPROVED" })
+                    .withExecutedItem({ quoteItemIndex: 0, completedAt: new Date() })
+                    // item 1 has no executed_item row
+                    .build();
+
+                const result = await prisma.$transaction((tx) =>
+                    serviceOrderRepository.areAllApprovedQuoteItemsExecutedByServiceOrderId(
+                        serviceOrder!.id,
+                        tx,
+                    ),
+                );
+
+                expect(result).toBe(false);
+            });
+
+            it("should return false when an approved item is executed but not completed", async () => {
+                const { serviceOrder } = await new ServiceOrderBuilder(prisma)
+                    .withUser({ role: "TECHNICIAN" })
+                    .withCustomer()
+                    .withDevice()
+                    .withServiceOrder({ status: "IN_MAINTENANCE" })
+                    .withQuote({
+                        status: "DECIDED",
+                        submittedAt: new Date(),
+                        respondedAt: new Date(),
+                    })
+                    .withQuoteItem({ description: "Battery replacement", decision: "APPROVED" })
+                    .withQuoteItem({ description: "Screen replacement", decision: "APPROVED" })
+                    .withExecutedItem({ quoteItemIndex: 0, completedAt: new Date() })
+                    .withExecutedItem({ quoteItemIndex: 1 }) // executed but completedAt is null
+                    .build();
+
+                const result = await prisma.$transaction((tx) =>
+                    serviceOrderRepository.areAllApprovedQuoteItemsExecutedByServiceOrderId(
+                        serviceOrder!.id,
+                        tx,
+                    ),
+                );
+
+                expect(result).toBe(false);
+            });
+        });
     });
 
     describe("Reader repository", () => {
@@ -4116,6 +4457,143 @@ describe("Service Order Repository (Integration)", () => {
                 );
 
                 expect(payload).toBeNull();
+            });
+        });
+
+        describe("listDecidedQuoteItemsByServiceOrderId", () => {
+            it("should return an empty array when the service order has no DECIDED quote", async () => {
+                const { serviceOrder } = await new ServiceOrderBuilder(prisma)
+                    .withUser({ role: "ATTENDANT" })
+                    .withCustomer()
+                    .withDevice()
+                    .withServiceOrder({ status: "AWAITING_QUOTE" })
+                    .withQuote({ status: "DRAFT" })
+                    .withQuoteItem({
+                        description: "Battery replacement",
+                        components: [
+                            { type: "PART", description: "Battery", quantity: 1, unitPrice: 80 },
+                        ],
+                    })
+                    .withQuoteItem({
+                        description: "Screen replacement",
+                        components: [
+                            { type: "PART", description: "Screen", quantity: 1, unitPrice: 120 },
+                        ],
+                    })
+                    .build();
+
+                const result = await serviceOrderRepository.listDecidedQuoteItemsByServiceOrderId(
+                    serviceOrder!.id,
+                );
+
+                expect(result).toEqual([]);
+            });
+
+            it("should return an empty array when the DECIDED quote has no items", async () => {
+                const { serviceOrder } = await new ServiceOrderBuilder(prisma)
+                    .withUser({ role: "ATTENDANT" })
+                    .withCustomer()
+                    .withDevice()
+                    .withServiceOrder({ status: "AWAITING_MAINTENANCE" })
+                    .withQuote({
+                        status: "DECIDED",
+                        submittedAt: new Date(),
+                        respondedAt: new Date(),
+                    })
+                    .build();
+
+                const result = await serviceOrderRepository.listDecidedQuoteItemsByServiceOrderId(
+                    serviceOrder!.id,
+                );
+
+                expect(result).toEqual([]);
+            });
+
+            it("should return the DECIDED quote items ordered by creation date ascending", async () => {
+                const { serviceOrder, quoteItems } = await new ServiceOrderBuilder(prisma)
+                    .withUser({ role: "ATTENDANT" })
+                    .withCustomer()
+                    .withDevice()
+                    .withServiceOrder({ status: "AWAITING_MAINTENANCE" })
+                    .withQuote({
+                        status: "DECIDED",
+                        submittedAt: new Date(),
+                        respondedAt: new Date(),
+                    })
+                    .withQuoteItem({
+                        description: "Battery replacement",
+                        components: [
+                            { type: "PART", description: "Battery", quantity: 1, unitPrice: 80 },
+                        ],
+                    })
+                    .withQuoteItem({
+                        description: "Screen replacement",
+                        components: [
+                            { type: "PART", description: "Screen", quantity: 1, unitPrice: 120 },
+                        ],
+                    })
+                    .build();
+
+                const result = await serviceOrderRepository.listDecidedQuoteItemsByServiceOrderId(
+                    serviceOrder!.id,
+                );
+
+                expect(result).toHaveLength(2);
+                expect(result[0].id).toBe(quoteItems[0].id);
+                expect(result[0].description).toBe("Battery replacement");
+                expect(result[0].quoteId).toBe(quoteItems[0].quoteId);
+                expect(result[1].id).toBe(quoteItems[1].id);
+                expect(result[1].description).toBe("Screen replacement");
+                expect(result[1].quoteId).toBe(quoteItems[1].quoteId);
+            });
+        });
+
+        describe("findServiceExecutionWithItemsById", () => {
+            it("should return null when the service execution does not exist", async () => {
+                const result = await serviceOrderRepository.findServiceExecutionWithItemsById(
+                    "00000000-0000-0000-0000-000000000000",
+                );
+
+                expect(result).toBeNull();
+            });
+
+            it("should return the service execution with its executed items", async () => {
+                const { user, serviceOrder, quoteItems, serviceExecution, executedItems } =
+                    await new ServiceOrderBuilder(prisma)
+                        .withUser({ role: "TECHNICIAN" })
+                        .withCustomer()
+                        .withDevice()
+                        .withServiceOrder({ status: "AWAITING_MAINTENANCE" })
+                        .withQuote({
+                            status: "DECIDED",
+                            submittedAt: new Date(),
+                            respondedAt: new Date(),
+                        })
+                        .withQuoteItem({ description: "Battery replacement", decision: "APPROVED" })
+                        .withQuoteItem({ description: "Screen replacement", decision: "APPROVED" })
+                        .withExecutedItem({ quoteItemIndex: 0 })
+                        .withExecutedItem({ quoteItemIndex: 1 })
+                        .build();
+
+                const result = await serviceOrderRepository.findServiceExecutionWithItemsById(
+                    serviceExecution!.id,
+                );
+
+                expect(result).not.toBeNull();
+                expect(result?.id).toBe(serviceExecution!.id);
+                expect(result?.serviceOrderId).toBe(serviceOrder!.id);
+                expect(result?.performedById).toBe(user.id);
+                expect(result?.startedAt).toBeTruthy();
+                expect(result?.completedAt).toBeNull();
+                expect(result?.executedItems).toHaveLength(2);
+
+                const executedItemIds = result!.executedItems.map((i) => i.id).sort();
+                const expectedIds = executedItems.map((i) => i.id).sort();
+                expect(executedItemIds).toEqual(expectedIds);
+
+                const executedQuoteItemIds = result!.executedItems.map((i) => i.quoteItemId).sort();
+                const expectedQuoteItemIds = [quoteItems[0]!.id, quoteItems[1]!.id].sort();
+                expect(executedQuoteItemIds).toEqual(expectedQuoteItemIds);
             });
         });
     });

@@ -13,6 +13,8 @@ import {
     QuoteItemComponent,
     QuoteItemComponentType,
     OutboxQuote,
+    ServiceExecution,
+    ExecutedItem,
 } from "../../generated/prisma/client.js";
 
 interface CreateServiceOrderInput {
@@ -250,6 +252,25 @@ interface FinalizePreApprovedQuoteInput {
     finalizedById: string;
 }
 
+interface CreateServiceExecutionWithItemsInput {
+    serviceOrderId: string;
+    quoteItemIds: string[];
+    performedById: string;
+}
+
+type ServiceExecutionWithItems = ServiceExecution & {
+    executedItems: ExecutedItem[];
+};
+
+interface CompleteServiceExecutionItemsInput {
+    serviceExecutionId: string;
+    executedItemIds: string[];
+    performedBy: {
+        id: string;
+        role: string;
+    };
+}
+
 export {
     ServiceOrderStatus,
     ServiceOrderStatusChangeSource,
@@ -298,4 +319,7 @@ export type {
     CreatePreApprovedServiceOrderResult,
     CreatePreApprovedQuoteItemAndComponentsInput,
     FinalizePreApprovedQuoteInput,
+    CreateServiceExecutionWithItemsInput,
+    ServiceExecutionWithItems,
+    CompleteServiceExecutionItemsInput,
 };

@@ -30,6 +30,8 @@ import type {
     CreatePreApprovedServiceOrderData,
     CreatePreApprovedQuoteData,
     CreatePreApprovedQuoteItemAndComponentsInput,
+    CreateServiceExecutionWithItemsInput,
+    ServiceExecutionWithItems,
 } from "./service-order.types.ts";
 import { ServiceOrderStatus, QuoteStatus, QuoteItemDecision } from "./service-order.types.js";
 import { getPrisma } from "../../shared/config/database.js";
@@ -712,6 +714,87 @@ const finalizePreApprovedQuote = async (
     return rows.length > 0;
 };
 
+const createServiceExecutionWithItems = async (
+    input: CreateServiceExecutionWithItemsInput,
+    tx: Prisma.TransactionClient
+): Promise<ServiceExecutionWithItems> => {
+    return tx.serviceExecution.create({
+        data: {
+            serviceOrderId: input.serviceOrderId,
+            performedById: input.performedById,
+            executedItems: {
+                create: input.quoteItemIds.map((quoteItemId) => ({
+                    quoteItemId,
+                })),
+            },
+        },
+        include: {
+            executedItems: true,
+        }
+    });
+};
+
+const completeExecutedItems = async ( executedItemIds: string[], tx: Prisma.TransactionClient): Promise<number> => {
+    // Batch update: one statement for all items. 
+    // only update executed_items that are not already completed (completed_at IS NULL).
+    // return the number of rows updated (count of completed items).
+    const result = await tx.executedItem.updateMany({
+        where: {
+            id: { in: executedItemIds },
+            completedAt: null,
+        },
+        data: {
+            completedAt: new Date(),
+        },
+    });
+
+    return result.count;
+};
+
+const completeServiceExecutionIfAllItemsDone = async (serviceExecutionId: string, tx: Prisma.TransactionClient): Promise<boolean> => {
+    // only mark the service_execution as completed if all executed_items are completed. 
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+        UPDATE service_executions
+        SET completed_at = NOW()
+        WHERE id = ${serviceExecutionId}::uuid
+          AND completed_at IS NULL
+          AND NOT EXISTS (
+              SELECT 1 FROM executed_items
+              WHERE service_execution_id = ${serviceExecutionId}::uuid
+                AND completed_at IS NULL
+          )
+        RETURNING id
+    `;
+    return rows.length > 0;
+};
+
+
+const areAllApprovedQuoteItemsExecutedByServiceOrderId = async (serviceOrderId: string, tx: Prisma.TransactionClient): Promise<boolean> => {
+    // check if all approved quote items for the service order have been executed and completed.
+    const rows = await tx.$queryRaw<{ all_done: boolean }[]>`
+        SELECT
+            EXISTS (
+                SELECT 1
+                FROM quote_items qi
+                JOIN quotes q ON q.id = qi.quote_id
+                WHERE q.service_order_id = ${serviceOrderId}::uuid
+                  AND q.status = 'DECIDED'
+                  AND qi.decision = 'APPROVED'
+            )
+            AND NOT EXISTS (
+                SELECT 1
+                FROM quote_items qi
+                JOIN quotes q ON q.id = qi.quote_id
+                LEFT JOIN executed_items ei ON ei.quote_item_id = qi.id
+                WHERE q.service_order_id = ${serviceOrderId}::uuid
+                  AND q.status = 'DECIDED'
+                  AND qi.decision = 'APPROVED'
+                  AND (ei.id IS NULL OR ei.completed_at IS NULL)
+            ) AS all_done
+    `;
+    return rows[0]?.all_done === true;
+};
+
 // Reader
 const findById = async (id: string): Promise<ServiceOrderRecord | null> => {
     const prisma = getPrisma();
@@ -912,6 +995,42 @@ const findQuoteEmailPayloadById = async (quoteId: string): Promise<QuoteEmailPay
     return rows[0]?.payload ?? null;
 };
 
+const listDecidedQuoteItemsByServiceOrderId = async (serviceOrderId: string): Promise<QuoteItemRecord[]> => {
+    const prisma = getPrisma();
+
+    // Raw SQL because the DECIDED quote is found via JOIN and only the
+    // items are needed — going through Prisma's relation loader would
+    // fetch the quote row (discarded) and pull components (unused, since
+    // decisions are per-item, never per-component).
+    return prisma.$queryRaw<QuoteItemRecord[]>`
+        SELECT
+            qi.id,
+            qi.quote_id    AS "quoteId",
+            qi.finding_id  AS "findingId",
+            qi.description,
+            qi.decision,
+            qi.created_by  AS "createdById",
+            qi.created_at  AS "createdAt",
+            qi.updated_by  AS "updatedById",
+            qi.updated_at  AS "updatedAt"
+        FROM quote_items qi
+        JOIN quotes q ON q.id = qi.quote_id
+        WHERE q.service_order_id = ${serviceOrderId}::uuid
+          AND q.status = 'DECIDED'
+        ORDER BY qi.created_at ASC
+    `;
+};
+
+const findServiceExecutionWithItemsById = async (id: string): Promise<ServiceExecutionWithItems | null> => {
+    const prisma = getPrisma();
+    return prisma.serviceExecution.findUnique({
+        where: { id },
+        include: {
+            executedItems: true,
+        },
+    });
+};
+
 export default {
     // Writer
     create,
@@ -940,6 +1059,11 @@ export default {
     createPreApproved,
     createPreApprovedQuote,
     createPreApprovedQuoteItemAndComponents,
+    finalizePreApprovedQuote,
+    createServiceExecutionWithItems,
+    completeExecutedItems,
+    completeServiceExecutionIfAllItemsDone,
+    areAllApprovedQuoteItemsExecutedByServiceOrderId,
     // Reader
     findById,
     list,
@@ -954,5 +1078,6 @@ export default {
     listQuoteItemsWithComponentsByQuoteId,
     listOutboxQuoteUnconsumed,
     findQuoteEmailPayloadById,
-    finalizePreApprovedQuote,
+    listDecidedQuoteItemsByServiceOrderId,
+    findServiceExecutionWithItemsById,
 };

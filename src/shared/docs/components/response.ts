@@ -129,6 +129,22 @@ const missingQuoteItemIdError = registry.registerComponent("responses", "missing
     },
 });
 
+const missingServiceExecutionIdError = registry.registerComponent("responses", "missingServiceExecutionIdError", {
+    description: "Invalid request, missing service execution id",
+    content: {
+        "application/json": {
+            schema: { $ref: "#/components/schemas/Error" },
+            example: {
+                success: false,
+                error: {
+                    code: "BAD_REQUEST",
+                    message: "Service execution ID is required",
+                },
+            },
+        },
+    },
+});
+
 // 404
 const userNotFoundError = registry.registerComponent("responses", "userNotFoundError", {
     description: "User not found or does not exist",
@@ -353,6 +369,27 @@ const quoteOrServiceOrderNotFoundError = registry.registerComponent("responses",
                         error: {
                             code: "NOT_FOUND",
                             message: "Service order not found",
+                        },
+                    },
+                },
+            },
+        },
+    },
+});
+
+const serviceExecutionNotFoundError = registry.registerComponent("responses", "serviceExecutionNotFoundError", {
+    description: "Service execution not found",
+    content: {
+        "application/json": {
+            schema: { $ref: "#/components/schemas/Error" },
+            examples: {
+                serviceExecutionNotFound: {
+                    summary: "Service execution not found",
+                    value: {
+                        success: false,
+                        error: {
+                            code: "NOT_FOUND",
+                            message: "Service execution not found",
                         },
                     },
                 },
@@ -967,6 +1004,163 @@ const finalizePreApprovedQuoteConflictError = registry.registerComponent("respon
     },
 });
 
+const createServiceExecutionWithItemsConflictError = registry.registerComponent("responses", "createServiceExecutionWithItemsConflictError", {
+    description: "Service execution cannot be created",
+    content: {
+        "application/json": {
+            schema: { $ref: "#/components/schemas/Error" },
+            examples: {
+                serviceOrderInvalidStatus: {
+                    summary: "Service order is not in AWAITING_MAINTENANCE or IN_MAINTENANCE",
+                    value: {
+                        success: false,
+                        error: {
+                            code: "CONFLICT",
+                            message: "Service order is not in a valid status for execution",
+                        },
+                    },
+                },
+                duplicateQuoteItemIds: {
+                    summary: "Payload contains the same quoteItemId more than once",
+                    value: {
+                        success: false,
+                        error: {
+                            code: "CONFLICT",
+                            message: "Payload contains duplicate quote item ids",
+                            details: {
+                                duplicateIds: ["uuid-1"],
+                            },
+                        },
+                    },
+                },
+                noDecidedQuoteItems: {
+                    summary: "Service order has no DECIDED quote with items",
+                    value: {
+                        success: false,
+                        error: {
+                            code: "CONFLICT",
+                            message: "No approved quote items available for execution",
+                        },
+                    },
+                },
+                unknownQuoteItemIds: {
+                    summary: "Payload contains quote item ids that do not belong to the decided quote",
+                    value: {
+                        success: false,
+                        error: {
+                            code: "CONFLICT",
+                            message: "Payload contains quote item ids that do not belong to the decided quote",
+                            details: {
+                                unknownIds: ["uuid-x"],
+                            },
+                        },
+                    },
+                },
+                quoteItemsNotApproved: {
+                    summary: "At least one quote item in the payload is not APPROVED",
+                    value: {
+                        success: false,
+                        error: {
+                            code: "CONFLICT",
+                            message: "All quote items must be approved to be executed",
+                        },
+                    },
+                },
+                serviceOrderChangedConcurrently: {
+                    summary: "Service order moved out of the accepted statuses under lock (race condition)",
+                    value: {
+                        success: false,
+                        error: {
+                            code: "CONFLICT",
+                            message: "Service order is no longer in a valid status for execution",
+                        },
+                    },
+                },
+                quoteItemsAlreadyExecuting: {
+                    summary: "Some quote items are already part of another execution (UNIQUE on quote_item_id)",
+                    value: {
+                        success: false,
+                        error: {
+                            code: "CONFLICT",
+                            message: "Some quote items are already part of another execution",
+                        },
+                    },
+                },
+            },
+        },
+    },
+});
+
+const completeServiceExecutionItemsConflictError = registry.registerComponent("responses", "completeServiceExecutionItemsConflictError", {
+    description: "Executed items cannot be completed",
+    content: {
+        "application/json": {
+            schema: { $ref: "#/components/schemas/Error" },
+            examples: {
+                duplicateExecutedItemIds: {
+                    summary: "Payload contains the same executedItemId more than once",
+                    value: {
+                        success: false,
+                        error: {
+                            code: "CONFLICT",
+                            message: "Payload contains duplicate executed item ids",
+                            details: {
+                                duplicateIds: ["uuid-executed-1"],
+                            },
+                        },
+                    },
+                },
+                unknownExecutedItemIds: {
+                    summary: "Payload contains executed item ids that do not belong to this execution",
+                    value: {
+                        success: false,
+                        error: {
+                            code: "CONFLICT",
+                            message: "Payload contains executed item ids that do not belong to this execution",
+                            details: {
+                                unknownIds: ["uuid-executed-foreign"],
+                            },
+                        },
+                    },
+                },
+                alreadyCompletedIds: {
+                    summary: "Some executed items in the payload were already completed",
+                    value: {
+                        success: false,
+                        error: {
+                            code: "CONFLICT",
+                            message: "Some executed items are already completed",
+                            details: {
+                                alreadyCompletedIds: ["uuid-executed-1"],
+                            },
+                        },
+                    },
+                },
+                serviceOrderNotInMaintenance: {
+                    summary: "Service order moved out of IN_MAINTENANCE under lock (race condition)",
+                    value: {
+                        success: false,
+                        error: {
+                            code: "CONFLICT",
+                            message: "Service order is no longer in IN_MAINTENANCE",
+                        },
+                    },
+                },
+                completedConcurrently: {
+                    summary: "Some executed items were completed by another request between read and update (race condition)",
+                    value: {
+                        success: false,
+                        error: {
+                            code: "CONFLICT",
+                            message: "Some executed items were already completed concurrently",
+                        },
+                    },
+                },
+            },
+        },
+    },
+});
+
 // VALIDATION ERRORS (422)
 const registerValidationError = registry.registerComponent("responses", "registerValidationError", {
     description: "Register validation error",
@@ -1449,6 +1643,46 @@ const createPreApprovedQuoteItemAndComponentsValidationError = registry.register
     },
 });
 
+const createServiceExecutionWithItemsValidationError = registry.registerComponent("responses", "createServiceExecutionWithItemsValidationError", {
+    description: "Create service execution with items validation error",
+    content: {
+        "application/json": {
+            schema: { $ref: "#/components/schemas/ValidationError" },
+            example: {
+                success: false,
+                error: {
+                    code: "VALIDATION_ERROR",
+                    message: "Validation failed",
+                    details: [
+                        { field: "quoteItemIds", message: "At least one quote item is required" },
+                        { field: "quoteItemIds.0", message: "Quote Item ID must be a valid UUID" },
+                    ],
+                },
+            },
+        },
+    },
+});
+
+const completeServiceExecutionItemsValidationError = registry.registerComponent("responses", "completeServiceExecutionItemsValidationError", {
+    description: "Complete service execution items validation error",
+    content: {
+        "application/json": {
+            schema: { $ref: "#/components/schemas/ValidationError" },
+            example: {
+                success: false,
+                error: {
+                    code: "VALIDATION_ERROR",
+                    message: "Validation failed",
+                    details: [
+                        { field: "executedItemIds", message: "At least one executed item is required" },
+                        { field: "executedItemIds.0", message: "Executed Item ID must be a valid UUID" },
+                    ],
+                },
+            },
+        },
+    },
+});
+
 // 500
 const internalError = registry.registerComponent("responses", "internalError", {
     description: "Internal error",
@@ -1477,6 +1711,7 @@ export {
     missingFindingIdError,
     missingQuoteIdError,
     missingQuoteItemIdError,
+    missingServiceExecutionIdError,
     // 404
     userNotFoundError,
     customerNotFoundError,
@@ -1489,6 +1724,7 @@ export {
     quoteItemNotFoundError,
     updateQuoteItemAndComponentsNotFoundError,
     quoteOrServiceOrderNotFoundError,
+    serviceExecutionNotFoundError,
     // 409
     emailAlreadyExistsError,
     deviceUniqueConstraintError,
@@ -1504,6 +1740,8 @@ export {
     quoteDecisionConflictError,
     createPreApprovedQuoteItemAndComponentsConflictError,
     finalizePreApprovedQuoteConflictError,
+    createServiceExecutionWithItemsConflictError,
+    completeServiceExecutionItemsConflictError,
     // 422
     registerValidationError,
     confirmEmailValidationError,
@@ -1525,6 +1763,8 @@ export {
     quoteDecisionValidationError,
     createPreApprovedServiceOrderValidationError,
     createPreApprovedQuoteItemAndComponentsValidationError,
+    createServiceExecutionWithItemsValidationError,
+    completeServiceExecutionItemsValidationError,
     // 500
     internalError,
 };

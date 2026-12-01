@@ -27,6 +27,7 @@ const generateOpenApiDocument = () => {
             { name: "Service-order", description: "Service-order management" },
             { name: "Diagnosis", description: "Diagnosis and findings endpoints — part of the Service-order lifecycle" },
             { name: "Quote", description: "Quote endpoints — part of the Service-order lifecycle" },
+            { name: "Service-execution", description: "Service-execution endpoints — part of the Service-order lifecycle" },
         ]
     });
 };

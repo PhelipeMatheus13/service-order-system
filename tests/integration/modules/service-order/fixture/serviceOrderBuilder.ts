@@ -15,6 +15,8 @@ import {
     QuoteItemComponent,
     QuoteItemDecision,
     QuoteItemComponentType,
+    ServiceExecution,
+    ExecutedItem,
 } from "../../../../../src/generated/prisma/client.js";
 
 type UserOptions = {
@@ -79,6 +81,15 @@ type QuoteItemOptions = {
     components?: QuoteItemComponentOptions[];
 };
 
+type ServiceExecutionOptions = {
+    completedAt?: Date;
+};
+
+type ExecutedItemOptions = {
+    quoteItemIndex?: number;
+    completedAt?: Date;
+};
+
 /**
  * A QuoteItem together with its components, so tests can navigate the
  * hierarchy without cross-referencing by `quoteItemId`.
@@ -102,6 +113,8 @@ export type ServiceOrderScenario = {
     findings: Finding[];
     quotes: Quote[];
     quoteItems: QuoteItemWithComponents[];
+    serviceExecution?: ServiceExecution;
+    executedItems: ExecutedItem[];
 };
 
 /**
@@ -136,6 +149,8 @@ export class ServiceOrderBuilder {
     private readonly findingOptions: FindingOptions[] = [];
     private readonly quoteOptions: QuoteOptions[] = [];
     private readonly quoteItemOptions: QuoteItemOptions[] = [];
+    private serviceExecutionOptions: ServiceExecutionOptions | null = null;
+    private readonly executedItemOptions: ExecutedItemOptions[] = [];
 
     private user: User | null = null;
     private customer: Customer | null = null;
@@ -145,6 +160,8 @@ export class ServiceOrderBuilder {
     private readonly findings: Finding[] = [];
     private readonly quotes: Quote[] = [];
     private readonly quoteItems: QuoteItemWithComponents[] = [];
+    private serviceExecution: ServiceExecution | null = null;
+    private readonly executedItems: ExecutedItem[] = [];
 
     constructor(private readonly prisma: PrismaClient) { }
 
@@ -255,14 +272,41 @@ export class ServiceOrderBuilder {
         return this;
     }
 
+    /**
+     * Requests a ServiceExecution.
+     * Created when requested OR when an executedItem requires it (defaults satisfy the FK).
+     * Throws if called more than once.
+     */
+    withServiceExecution(options: ServiceExecutionOptions = {}): this {
+        this.assertSingle("withServiceExecution", this.serviceExecutionOptions);
+        this.serviceExecutionOptions = options;
+        return this;
+    }
+
+    /**
+     * Adds an ExecutedItem.
+     * Requires a parent service execution — if no `withServiceExecution()` was called, a default is created.
+     * Defaults to the first quote item; pass `quoteItemIndex` to target a specific one.
+     * `executed_items.quote_item_id` has a UNIQUE constraint (each item executes at most once);
+     * the builder does not pre-validate this — the database rejects duplicates.
+     * Can be called any number of times.
+     */
+    withExecutedItem(options: ExecutedItemOptions = {}): this {
+        this.executedItemOptions.push(options);
+        return this;
+    }
+
     async build(): Promise<ServiceOrderScenario> {
         // Domain floor: always created
         const user = await this.ensureUser();
         const customer = await this.ensureCustomer();
         const device = await this.ensureDevice();
 
-        // Dispatch to the deepest entity that was requested.
-        // Each `if` is independent; ensureX resolves dependencies recursively.
+        if (this.executedItemOptions.length > 0) {
+            await this.ensureExecutedItems();
+            return this.snapshot(user, customer, device);
+        }
+
         if (this.quoteItemOptions.length > 0) {
             await this.ensureQuoteItems();
             if (this.findingOptions.length > 0) {
@@ -289,6 +333,11 @@ export class ServiceOrderBuilder {
             return this.snapshot(user, customer, device);
         }
 
+        if (this.serviceExecutionOptions !== null) {
+            await this.ensureServiceExecution();
+            return this.snapshot(user, customer, device);
+        }
+
         if (this.serviceOrderOptions !== null) {
             await this.ensureServiceOrder();
         }
@@ -310,6 +359,8 @@ export class ServiceOrderBuilder {
             findings: this.findings,
             quotes: this.quotes,
             quoteItems: this.quoteItems,
+            serviceExecution: this.serviceExecution ?? undefined,
+            executedItems: this.executedItems,
         };
     }
 
@@ -492,6 +543,71 @@ export class ServiceOrderBuilder {
         return current;
     }
 
+    private async ensureServiceExecution(): Promise<ServiceExecution> {
+        if (this.serviceExecution !== null) return this.serviceExecution;
+        const serviceOrder = await this.ensureServiceOrder();
+        const user = await this.ensureUser();
+        this.serviceExecution = await this.createServiceExecution(
+            serviceOrder.id,
+            user.id,
+            this.serviceExecutionOptions ?? {},
+        );
+        return this.serviceExecution;
+    }
+
+    private async ensureExecutedItems(): Promise<ExecutedItem[]> {
+        if (this.executedItems.length > 0) return this.executedItems;
+        if (this.executedItemOptions.length === 0) return this.executedItems;
+
+        // An executedItem needs a parent quoteItem (FK is NOT NULL). If the caller did not
+        // request one, register a default so `ensureQuoteItems` creates it — same
+        // auto-resolve behavior used for every other required FK.
+        if (this.quoteItemOptions.length === 0) {
+            this.quoteItemOptions.push({});
+        }
+
+        const serviceExecution = await this.ensureServiceExecution();
+        const quoteItems = await this.ensureQuoteItems();
+
+        for (const options of this.executedItemOptions) {
+            const quoteItem = this.resolveQuoteItemForExecution(quoteItems, options.quoteItemIndex);
+
+            this.executedItems.push(
+                await this.createExecutedItem(
+                    serviceExecution.id,
+                    quoteItem.id,
+                    options,
+                ),
+            );
+        }
+
+        return this.executedItems;
+    }
+
+    private resolveQuoteItemForExecution(
+        quoteItems: QuoteItemWithComponents[],
+        quoteItemIndex?: number,
+    ): QuoteItemWithComponents {
+        if (quoteItemIndex !== undefined) {
+            const candidate = quoteItems[quoteItemIndex];
+            if (!candidate) {
+                throw new Error(
+                    `withExecutedItem() quoteItemIndex ${quoteItemIndex} is out of range ` +
+                    `(only ${quoteItems.length} quote item(s) requested).`,
+                );
+            }
+            return candidate;
+        }
+
+        const first = quoteItems[0];
+        if (!first) {
+            throw new Error(
+                "withExecutedItem() found no quote item — pass quoteItemIndex to target a specific one.",
+            );
+        }
+        return first;
+    }
+
     // --- Row creation (single Prisma call, no recursion) ---
     private async createUser(options: UserOptions): Promise<User> {
         return this.prisma.user.create({
@@ -632,6 +748,34 @@ export class ServiceOrderBuilder {
                 description: options.description ?? "Default component",
                 quantity: options.quantity ?? 1,
                 unitPrice: options.unitPrice ?? 100,
+            },
+        });
+    }
+
+    private async createServiceExecution(
+        serviceOrderId: string,
+        performedById: string,
+        options: ServiceExecutionOptions,
+    ): Promise<ServiceExecution> {
+        return this.prisma.serviceExecution.create({
+            data: {
+                serviceOrderId,
+                performedById,
+                completedAt: options.completedAt ?? null,
+            },
+        });
+    }
+
+    private async createExecutedItem(
+        serviceExecutionId: string,
+        quoteItemId: string,
+        options: ExecutedItemOptions,
+    ): Promise<ExecutedItem> {
+        return this.prisma.executedItem.create({
+            data: {
+                serviceExecutionId,
+                quoteItemId,
+                completedAt: options.completedAt ?? null,
             },
         });
     }
