@@ -5,8 +5,8 @@ REST API for a service order management system. The core infrastructure
 the business domain is partially implemented: customers, devices, service
 orders, the diagnosis stage (diagnoses and findings), and the quote stage
 (creation, revision, submission, and customer decision) are working
-end-to-end. The later stages of a service order (delivery) have
-not been implemented yet.
+end-to-end. The full service order lifecycle is implemented: diagnosis,
+quote, approval, maintenance execution, and delivery.
 
 ## Current Status
 
@@ -38,40 +38,42 @@ Refresh tokens are persisted as SHA-256 hashes, never in plain text.
   - `device`: create, update, retrieval, and listing — each device belongs to
     a customer and may carry a unique serial number and/or IMEI
   - `service-order`:
-  - Create a service order for a device (the customer is derived from the
-    device) and cancel it with a reason
-  - Status history: every status transition is recorded
-  - Diagnosis: start a diagnosis (moves the order to `IN_DIAGNOSIS`),
-    complete it with a result (`FAULT_FOUND`, `NO_FAULT_FOUND` or
-    `INCONCLUSIVE`) and retrieve it
-  - Findings: create, update, delete, and list the findings of a diagnosis
-  - On diagnosis completion the order moves to `AWAITING_QUOTE` when the
-    result is `FAULT_FOUND` and there is at least one repairable finding;
-    otherwise it moves to `AWAITING_DELIVERY`
-  - Pre-approved flow: create a service order directly in `AWAITING_QUOTE`
-    with an empty `DRAFT` quote, skipping diagnosis and approval
-  - Execution: start a service execution (`AWAITING_MAINTENANCE →
-    IN_MAINTENANCE`) covering a subset of the approved quote items, with
-    additional executions possible while the order is in `IN_MAINTENANCE`.
-    Completing the last approved item moves the order to `AWAITING_DELIVERY`.
-    Only the technician who started an execution (or an ADMIN) can complete
-    its items
+    - Create a service order for a device (the customer is derived from the
+      device) and cancel it with a reason
+    - Status history: every status transition is recorded
+    - Diagnosis: start a diagnosis (moves the order to `IN_DIAGNOSIS`),
+      complete it with a result (`FAULT_FOUND`, `NO_FAULT_FOUND` or
+      `INCONCLUSIVE`) and retrieve it
+    - Findings: create, update, delete, and list the findings of a diagnosis
+    - On diagnosis completion the order moves to `AWAITING_QUOTE` when the
+      result is `FAULT_FOUND` and there is at least one repairable finding;
+      otherwise it moves to `AWAITING_DELIVERY`
+    - Pre-approved flow: create a service order directly in `AWAITING_QUOTE`
+      with an empty `DRAFT` quote, skipping diagnosis and approval
+    - Execution: start a service execution (`AWAITING_MAINTENANCE →
+      IN_MAINTENANCE`) covering a subset of the approved quote items, with
+      additional executions possible while the order is in `IN_MAINTENANCE`.
+      Completing the last approved item moves the order to `AWAITING_DELIVERY`.
+      Only the technician who started an execution (or an ADMIN) can complete
+      its items
+    - Delivery: mark the order as `DELIVERED` and set `finished_at`, freeing
+      the device for a new service order
   - `quote`:
-  - Create a quote for a service order (`AWAITING_QUOTE`), and create,
-    update, delete and list its items and item components
-  - Submit a quote (`DRAFT → SUBMISSION_PENDING`); delivery is handled
-    by an outbox-driven subscriber that marks the quote `SENT` and moves
-    the order to `AWAITING_APPROVAL`
-  - Revise a submitted quote before the customer decides: the current
-    quote is superseded and a new `DRAFT` revision is cloned from it
-    (items and components are cloned; decisions are reset to `PENDING`)
-  - Register the customer's decision for every item of the quote at once
-    (`APPROVED`/`DECLINED`): the quote moves to `DECIDED` and the order
-    moves to `AWAITING_MAINTENANCE` when at least one item is approved,
-    otherwise to `AWAITING_DELIVERY`
-  - Pre-approved quotes: items are created already `APPROVED` and the
-    finalization moves the quote to `DECIDED` and the order directly to
-    `AWAITING_MAINTENANCE`
+    - Create a quote for a service order (`AWAITING_QUOTE`), and create,
+      update, delete and list its items and item components
+    - Submit a quote (`DRAFT → SUBMISSION_PENDING`); delivery is handled
+      by an outbox-driven subscriber that marks the quote `SENT` and moves
+      the order to `AWAITING_APPROVAL`
+    - Revise a submitted quote before the customer decides: the current
+      quote is superseded and a new `DRAFT` revision is cloned from it
+      (items and components are cloned; decisions are reset to `PENDING`)
+    - Register the customer's decision for every item of the quote at once
+      (`APPROVED`/`DECLINED`): the quote moves to `DECIDED` and the order
+      moves to `AWAITING_MAINTENANCE` when at least one item is approved,
+      otherwise to `AWAITING_DELIVERY`
+    - Pre-approved quotes: items are created already `APPROVED` and the
+      finalization moves the quote to `DECIDED` and the order directly to
+      `AWAITING_MAINTENANCE`
 
 Business rules enforced at the database level:
 
@@ -101,16 +103,7 @@ row lock on the service order to serialize the final state check.
 | Diagnoses / Findings (create, update, complete, delete) | `ADMIN`, `TECHNICIAN` | any authenticated user |
 | Quotes / Quote items (create, update, delete, submit, revise, decision) | `ADMIN`, `ATTENDANT` | any authenticated user |
 | Service executions (create, complete items) | `ADMIN`, `TECHNICIAN` (completion restricted to the execution owner or `ADMIN`) | any authenticated user |
-
-### Not implemented yet
-
-The `DELIVERED` status already exists in the data model, but the flow that
-drives a service order through it (delivery) is not implemented.
-
-Execution reassignment is also out of v1 scope: once a technician starts an
-execution, its items can only be completed by that technician or an ADMIN.
-A technician leaving an execution open (e.g. vacation, transfer) is handled
-operationally today; a release/claim flow is a v2 candidate.
+| Service order delivery | `ADMIN`, `ATTENDANT` | any authenticated user |
 
 ### Tests and CI
 
