@@ -754,8 +754,37 @@ registry.registerPath({
     tags: ["Service-order"],
     method: "get",
     path: "/service-orders",
-    summary: "List all service orders",
+    summary: "List all service orders (supports filtering by status, customer and device)",
     security: [{ bearerAuth: [] }],
+    request: {
+        query: z.object({
+            limit: z
+                .string()
+                .optional()
+                .openapi({
+                    example: "100",
+                    description: "Maximum number of results (defaults to 100).",
+                }),
+            statuses: z
+                .union([z.string(), z.array(z.string())])
+                .optional()
+                .openapi({
+                    description:
+                        "Filter by one or more service order statuses. Repeat the parameter to pass multiple values.",
+                    example: ["IN_MAINTENANCE"],
+                }),
+            customerId: z
+                .string()
+                .uuid()
+                .optional()
+                .openapi({ example: "550e8400-e29b-41d4-a716-446655440000" }),
+            deviceId: z
+                .string()
+                .uuid()
+                .optional()
+                .openapi({ example: "550e8400-e29b-41d4-a716-446655440000" }),
+        }),
+    },
     responses: {
         200: {
             description: "service orders retrieved successfully",
@@ -765,6 +794,22 @@ registry.registerPath({
                         success: z.boolean().openapi({ example: true }),
                         data: z.array(serviceOrderSchema),
                     }),
+                },
+            },
+        },
+        400: {
+            description: "Invalid query filter (e.g. unknown status value)",
+            content: {
+                "application/json": {
+                    schema: errorSchema,
+                    example: {
+                        success: false,
+                        error: {
+                            code: "BAD_REQUEST",
+                            message: "Invalid status filter",
+                            details: { invalidStatuses: ["NOT_A_REAL_STATUS"] },
+                        },
+                    },
                 },
             },
         },
