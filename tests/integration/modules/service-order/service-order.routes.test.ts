@@ -1268,6 +1268,93 @@ describe("Service Order Routes (Integration)", () => {
         });
     });
 
+    describe("GET /service-orders/:id/status-history", () => {
+        it("should return the status history of a service order ordered by creation date ascending", async () => {
+            const { user, serviceOrder } = await new ServiceOrderBuilder(prisma)
+                .withUser({ role: "ATTENDANT" })
+                .withCustomer()
+                .withDevice()
+                .withServiceOrder()
+                .build();
+
+            const now = new Date();
+
+            const history = await prisma.serviceOrderStatusHistory.createManyAndReturn({
+                data: [
+                    {
+                        serviceOrderId: serviceOrder!.id,
+                        fromStatus: "AWAITING_APPROVAL",
+                        toStatus: "AWAITING_MAINTENANCE",
+                        changeSource: "USER",
+                        changedById: user.id,
+                        createdAt: new Date(now.getTime() + 60 * 60 * 1000),
+                    },
+                    {
+                        serviceOrderId: serviceOrder!.id,
+                        fromStatus: null,
+                        toStatus: "WAITING_DIAGNOSIS",
+                        changeSource: "USER",
+                        changedById: user.id,
+                        createdAt: now,
+                    },
+                ],
+            });
+
+            const older = history.find((h) => h.toStatus === "WAITING_DIAGNOSIS")!;
+            const newer = history.find((h) => h.toStatus === "AWAITING_MAINTENANCE")!;
+
+            const accessToken = generateAccessToken(user.id, "ATTENDANT");
+
+            const res = await request(app)
+                .get(`/service-orders/${serviceOrder!.id}/status-history`)
+                .set("Authorization", `Bearer ${accessToken}`);
+
+            expect(res.statusCode).toBe(200);
+            expect(res.body.success).toBe(true);
+            expect(res.body.message).toBe("Service order status history retrieved successfully");
+            expect(res.body.data).toHaveLength(2);
+            expect(res.body.data[0].id).toBe(older.id);
+            expect(res.body.data[0].toStatus).toBe("WAITING_DIAGNOSIS");
+            expect(res.body.data[0].fromStatus).toBeNull();
+            expect(res.body.data[1].id).toBe(newer.id);
+            expect(res.body.data[1].toStatus).toBe("AWAITING_MAINTENANCE");
+            expect(res.body.data[1].fromStatus).toBe("AWAITING_APPROVAL");
+        });
+
+        it("should return an empty array when the service order has no status history", async () => {
+            const { user, serviceOrder } = await new ServiceOrderBuilder(prisma)
+                .withUser({ role: "ATTENDANT" })
+                .withCustomer()
+                .withDevice()
+                .withServiceOrder()
+                .build();
+
+            const accessToken = generateAccessToken(user.id, "ATTENDANT");
+
+            const res = await request(app)
+                .get(`/service-orders/${serviceOrder!.id}/status-history`)
+                .set("Authorization", `Bearer ${accessToken}`);
+
+            expect(res.statusCode).toBe(200);
+            expect(res.body.success).toBe(true);
+            expect(res.body.data).toEqual([]);
+        });
+
+        it("should return 401 when the access token is missing", async () => {
+            const { serviceOrder } = await new ServiceOrderBuilder(prisma)
+                .withUser({ role: "ATTENDANT" })
+                .withCustomer()
+                .withDevice()
+                .withServiceOrder()
+                .build();
+
+            const res = await request(app)
+                .get(`/service-orders/${serviceOrder!.id}/status-history`);
+
+            expect(res.statusCode).toBe(401);
+        });
+    });
+
     describe("PATCH /service-orders/:id/cancel", () => {
         it("should cancel the service order successfully", async () => {
             const { user, serviceOrder } = await new ServiceOrderBuilder(prisma)

@@ -28,6 +28,7 @@ import {
     createServiceExecutionWithItemsSchema,
     serviceExecutionWithItemsSchema,
     CompleteServiceExecutionItemsSchema,
+    serviceOrderStatusHistorySchema,
 } from "./service-order.schemas.js";
 import serviceOrderController from "./service-order.controller.js";
 
@@ -1076,6 +1077,47 @@ registry.registerPath({
     }
 });
 router.get("/quotes/:id/items", checkAccessToken, serviceOrderController.listQuoteItemsWithComponentsByQuoteId);
+
+registry.registerPath({
+    tags: ["Service-order"],
+    method: "get",
+    path: "/service-orders/{id}/status-history",
+    summary: "List service order status history by ID",
+    security: [{ bearerAuth: [] }],
+    request: {
+        params: z.object({ id: z.string() }),
+    },
+    responses: {
+        200: {
+            description: "Service order status history retrieved successfully",
+            content: {
+                "application/json": {
+                    schema: z.object({
+                        success: z.boolean().openapi({ example: true }),
+                        data: z.array(serviceOrderStatusHistorySchema),
+                    }),
+                },
+            },
+        },
+        400: { $ref: "#/components/responses/missingServiceOrderIdError" },
+        401: {
+            description: "Missing, invalid or expired access token",
+            content: {
+                "application/json": {
+                    schema: errorSchema,
+                    examples: {
+                        missingAccessToken: { $ref: "#/components/examples/missingAccessToken" },
+                        invalidAccessToken: { $ref: "#/components/examples/invalidAccessToken" },
+                        accessTokenExpired: { $ref: "#/components/examples/accessTokenExpired" },
+                    },
+                },
+            },
+        },
+        404: { $ref: "#/components/responses/serviceOrderNotFoundError" },
+        500: { $ref: "#/components/responses/internalError" },
+    }
+});
+router.get("/:id/status-history", checkAccessToken, serviceOrderController.listServiceOrdersStatusHistory);
 
 // PATCH
 registry.registerPath({

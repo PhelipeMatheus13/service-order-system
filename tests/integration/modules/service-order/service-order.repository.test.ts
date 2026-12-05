@@ -4848,5 +4848,62 @@ describe("Service Order Repository (Integration)", () => {
                 expect(executedQuoteItemIds).toEqual(expectedQuoteItemIds);
             });
         });
+
+        describe("listServiceOrdersStatusHistoryByServiceOrderId", () => {
+            it("should return the status history ordered by creation date ascending", async () => {
+                const { user, serviceOrder } = await new ServiceOrderBuilder(prisma)
+                    .withUser({ role: "ATTENDANT" })
+                    .withCustomer()
+                    .withDevice()
+                    .withServiceOrder()
+                    .build();
+
+                const now = new Date();
+
+                const created = await prisma.serviceOrderStatusHistory.createManyAndReturn({
+                    data: [
+                        {
+                            serviceOrderId: serviceOrder!.id,
+                            fromStatus: "AWAITING_APPROVAL",
+                            toStatus: "AWAITING_MAINTENANCE",
+                            changeSource: "USER",
+                            changedById: user.id,
+                            createdAt: new Date(now.getTime() + 60 * 60 * 1000),
+                        },
+                        {
+                            serviceOrderId: serviceOrder!.id,
+                            fromStatus: null,
+                            toStatus: "WAITING_DIAGNOSIS",
+                            changeSource: "USER",
+                            changedById: user.id,
+                            createdAt: now,
+                        },
+                    ],
+                });
+
+                const older = created.find((h) => h.toStatus === "WAITING_DIAGNOSIS")!;
+                const newer = created.find((h) => h.toStatus === "AWAITING_MAINTENANCE")!;
+
+                const result = await serviceOrderRepository.listServiceOrdersStatusHistoryByServiceOrderId({
+                    serviceOrderId: serviceOrder!.id,
+                });
+
+                expect(result).toHaveLength(2);
+                expect(result[0].id).toBe(older.id);
+                expect(result[0].fromStatus).toBeNull();
+                expect(result[0].toStatus).toBe("WAITING_DIAGNOSIS");
+                expect(result[1].id).toBe(newer.id);
+                expect(result[1].fromStatus).toBe("AWAITING_APPROVAL");
+                expect(result[1].toStatus).toBe("AWAITING_MAINTENANCE");
+            });
+
+            it("should return an empty array when the service order does not exist", async () => {
+                const result = await serviceOrderRepository.listServiceOrdersStatusHistoryByServiceOrderId({
+                    serviceOrderId: "00000000-0000-0000-0000-000000000000",
+                });
+
+                expect(result).toEqual([]);
+            });
+        });
     });
 });
