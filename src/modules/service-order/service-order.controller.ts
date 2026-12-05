@@ -2,6 +2,7 @@ import asyncHandler from "../../shared/utils/async.js";
 import { badRequest } from "../../shared/errors/errors.js";
 import serviceOrderDTO from "./service-order.dtos.js";
 import serviceOrderService from "./service-order.service.js";
+import { ServiceOrderStatus } from "./service-order.types.js";
 
 const createServiceOrder = asyncHandler(async (req, res) => {
     const input = serviceOrderDTO.createServiceOrderDTO(req.body, String(req.user?.id));
@@ -24,14 +25,31 @@ const getServiceOrderById = asyncHandler(async (req, res) => {
 });
 
 const listServiceOrders = asyncHandler(async (req, res) => {
-    const limit = req.query.limit
-        ? Number(req.query.limit)
-        : null;
+    const limit = req.query.limit? Number(req.query.limit): null;
+    const customerId = req.query.customerId? String(req.query.customerId): null;    
+    const deviceId = req.query.deviceId? String(req.query.deviceId): null;
+
+    // allows receiving multiple statuses
+    let statuses: ServiceOrderStatus[] | null = null;
+    if (req.query.status) {
+        const raw = Array.isArray(req.query.status)
+            ? req.query.status.map(String)
+            : [String(req.query.status)];
+
+        // check if is a valid status
+        const invalid = raw.filter((s) => !Object.values(ServiceOrderStatus).includes(s as ServiceOrderStatus));
+        if (invalid.length > 0) {
+            throw badRequest({
+                message: "Invalid status filter",
+                details: { invalidStatuses: invalid },
+            });
+        }
+
+        statuses = raw as ServiceOrderStatus[];
+    }
 
     const serviceOrders = await serviceOrderService.listServiceOrders({
-        options: {
-            limit,
-        },
+        options: { limit, customerId, deviceId, statuses},
     });
 
     res.status(200).json({
@@ -311,7 +329,7 @@ const createServiceExecutionWithItems = asyncHandler(async (req, res) => {
     const { id } = req.params;
     if (!id) throw badRequest({ message: "Service order ID is required" });
     const input = serviceOrderDTO.CreateServiceExecutionWithItemsDTO(req.body, String(id), String(req.user?.id));
-    const serviceExecutionWithItems =  await serviceOrderService.createServiceExecutionWithItems(input);
+    const serviceExecutionWithItems = await serviceOrderService.createServiceExecutionWithItems(input);
     res.status(201).json({
         success: true,
         data: serviceExecutionWithItems,

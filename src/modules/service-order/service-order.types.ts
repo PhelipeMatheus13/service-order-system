@@ -25,6 +25,9 @@ interface CreateServiceOrderInput {
 
 interface ListServiceOrdersOptions {
     limit: number | null;
+    customerId: string | null;
+    deviceId: string | null;
+    statuses: ServiceOrderStatus[] | null;
 }
 
 interface ListServiceOrdersInput {

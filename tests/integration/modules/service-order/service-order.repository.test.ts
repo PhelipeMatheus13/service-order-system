@@ -3803,40 +3803,33 @@ describe("Service Order Repository (Integration)", () => {
         });
 
         describe("list", () => {
-            let userId: string;
-            let customerId: string;
-            let deviceId: string;
-
-            beforeEach(async () => {
+            it("should return service orders ordered by creation date descending and respect the given limit", async () => {
+                // Builder for the base chain; direct createMany for the SOs because
+                // createdAt (ordering) and finishedAt (partial unique on device) are not
+                // exposed by the builder and both are the point of this test.
                 const { user, customer, device } = await new ServiceOrderBuilder(prisma)
                     .withUser({ role: "ATTENDANT" })
                     .withCustomer()
                     .withDevice()
                     .build();
 
-                userId = user.id;
-                customerId = customer.id;
-                deviceId = device.id;
-            });
-
-            it("should return service orders ordered by creation date descending and respect the given limit", async () => {
                 const now = new Date();
 
                 const serviceOrders = await prisma.serviceOrder.createManyAndReturn({
                     data: [
                         {
-                            customerId,
-                            deviceId,
+                            customerId: customer.id,
+                            deviceId: device.id,
                             reportedProblem: "Screen is cracked and touch is not responding.",
-                            createdById: userId,
+                            createdById: user.id,
                             createdAt: new Date(now.getTime() - 60 * 60 * 1000),
                             finishedAt: new Date(now.getTime() - 30 * 60 * 1000), // (only 1 Service Order active for the device)
                         },
                         {
-                            customerId,
-                            deviceId,
+                            customerId: customer.id,
+                            deviceId: device.id,
                             reportedProblem: "Battery drains too fast.",
-                            createdById: userId,
+                            createdById: user.id,
                             createdAt: now,
                         },
                     ],
@@ -3849,6 +3842,9 @@ describe("Service Order Repository (Integration)", () => {
                 const result = await serviceOrderRepository.list({
                     options: {
                         limit: 1,
+                        customerId: null,
+                        deviceId: null,
+                        statuses: null,
                     },
                 });
 
@@ -3867,22 +3863,166 @@ describe("Service Order Repository (Integration)", () => {
             });
 
             it("should default to 100 when limit is not provided", async () => {
+                await new ServiceOrderBuilder(prisma)
+                    .withUser({ role: "ATTENDANT" })
+                    .withCustomer()
+                    .withDevice()
+                    .withServiceOrder()
+                    .build();
+
+                const result = await serviceOrderRepository.list({
+                    options: {
+                        limit: null,
+                        customerId: null,
+                        deviceId: null,
+                        statuses: null,
+                    },
+                });
+
+                expect(result).toHaveLength(1);
+            });
+
+            it("should filter by customerId", async () => {
+                // Two self-contained scenarios (user → SO each). The builder fits —
+                // each scenario is a complete chain, no cross-scenario FK references.
+                const target = await new ServiceOrderBuilder(prisma)
+                    .withUser({ role: "ATTENDANT", email: "user.target@example.com" })
+                    .withCustomer({ email: "customer.target@example.com" })
+                    .withDevice()
+                    .withServiceOrder()
+                    .build();
+
+                await new ServiceOrderBuilder(prisma)
+                    .withUser({ role: "ATTENDANT", email: "user.other@example.com" })
+                    .withCustomer({ email: "customer.other@example.com" })
+                    .withDevice()
+                    .withServiceOrder()
+                    .build();
+
+                const result = await serviceOrderRepository.list({
+                    options: {
+                        limit: null,
+                        customerId: target.customer.id,
+                        deviceId: null,
+                        statuses: null,
+                    },
+                });
+
+                expect(result).toHaveLength(1);
+                expect(result[0].id).toBe(target.serviceOrder!.id);
+                expect(result[0].customerId).toBe(target.customer.id);
+            });
+
+            it("should filter by deviceId", async () => {
+                // One customer, two devices — the builder cannot model this (it creates
+                // exactly one device per scenario). Builder handles the target scenario;
+                // the second device + SO are direct creates under the same customer/user
+                // so the filter difference is device-only.
+                const target = await new ServiceOrderBuilder(prisma)
+                    .withUser({ role: "ATTENDANT" })
+                    .withCustomer()
+                    .withDevice()
+                    .withServiceOrder()
+                    .build();
+
+                const otherDevice = await prisma.device.create({
+                    data: {
+                        customerId: target.customer.id,
+                        type: "TABLET",
+                        brand: "Apple",
+                        model: "iPad",
+                        color: "Gray",
+                    },
+                });
+
                 await prisma.serviceOrder.create({
                     data: {
-                        customerId,
-                        deviceId,
-                        reportedProblem: "Screen is cracked and touch is not responding.",
-                        createdById: userId,
+                        customerId: target.customer.id,
+                        deviceId: otherDevice.id,
+                        reportedProblem: "Other device SO",
+                        createdById: target.user.id,
                     },
                 });
 
                 const result = await serviceOrderRepository.list({
                     options: {
                         limit: null,
+                        customerId: null,
+                        deviceId: target.device.id,
+                        statuses: null,
                     },
                 });
 
                 expect(result).toHaveLength(1);
+                expect(result[0].id).toBe(target.serviceOrder!.id);
+                expect(result[0].deviceId).toBe(target.device.id);
+            });
+
+            it("should filter by statuses (in clause) and exclude non-matching statuses", async () => {
+                // One customer, three devices (partial unique forces distinct devices for
+                // concurrent active SOs). Builder handles the first; the other two devices
+                // + SOs are direct creates under the same customer/user so the only
+                // variation across rows is the status.
+                const first = await new ServiceOrderBuilder(prisma)
+                    .withUser({ role: "ATTENDANT" })
+                    .withCustomer()
+                    .withDevice()
+                    .withServiceOrder({ status: "AWAITING_DELIVERY" })
+                    .build();
+
+                const device2 = await prisma.device.create({
+                    data: {
+                        customerId: first.customer.id,
+                        type: "SMARTPHONE",
+                        brand: "Apple",
+                        model: "iPhone",
+                        color: "White",
+                    },
+                });
+
+                await prisma.serviceOrder.create({
+                    data: {
+                        customerId: first.customer.id,
+                        deviceId: device2.id,
+                        reportedProblem: "In maintenance SO",
+                        createdById: first.user.id,
+                        status: "IN_MAINTENANCE",
+                    },
+                });
+
+                const device3 = await prisma.device.create({
+                    data: {
+                        customerId: first.customer.id,
+                        type: "LAPTOP",
+                        brand: "Dell",
+                        model: "XPS",
+                        color: "Silver",
+                    },
+                });
+
+                await prisma.serviceOrder.create({
+                    data: {
+                        customerId: first.customer.id,
+                        deviceId: device3.id,
+                        reportedProblem: "Delivered SO",
+                        createdById: first.user.id,
+                        status: "DELIVERED",
+                    },
+                });
+
+                const result = await serviceOrderRepository.list({
+                    options: {
+                        limit: null,
+                        customerId: null,
+                        deviceId: null,
+                        statuses: ["AWAITING_DELIVERY", "IN_MAINTENANCE"],
+                    },
+                });
+
+                expect(result).toHaveLength(2);
+                expect(result.map((r) => r.status).sort()).toEqual(
+                    ["AWAITING_DELIVERY", "IN_MAINTENANCE"],
+                );
             });
         });
 
