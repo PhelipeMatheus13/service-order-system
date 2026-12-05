@@ -279,6 +279,10 @@ interface DeliverServiceOrderInput {
     deliveredById: string;
 }
 
+interface ListServiceOrdersStatusHistoryByServiceOrderId {
+    serviceOrderId: string;
+}
+
 export {
     ServiceOrderStatus,
     ServiceOrderStatusChangeSource,
@@ -331,4 +335,5 @@ export type {
     ServiceExecutionWithItems,
     CompleteServiceExecutionItemsInput,
     DeliverServiceOrderInput,
+    ListServiceOrdersStatusHistoryByServiceOrderId,
 };

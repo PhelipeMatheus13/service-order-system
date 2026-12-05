@@ -110,6 +110,19 @@ const serviceExecutionWithItemsSchema = registry.register(
     })
 );
 
+const serviceOrderStatusHistorySchema = registry.register(
+    "ServiceOrderStatusHistorySchema",
+    z.object({
+        id: z.string(),
+        serviceOrderId: z.string(),
+        fromStatus: z.string(),
+        toStatus: z.string(),
+        changeSource: z.string(),
+        changedById: z.string(),
+        createdAt: z.string(),
+    })
+);
+
 const createPreApprovedServiceOrderResponseSchema = registry.register(
     "CreatePreApprovedServiceOrderResponseSchema",
     z.object({
@@ -551,6 +564,7 @@ export {
     createServiceExecutionWithItemsSchema,
     serviceExecutionWithItemsSchema,
     CompleteServiceExecutionItemsSchema,
+    serviceOrderStatusHistorySchema,
 };
 
 export type {

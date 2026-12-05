@@ -32,6 +32,7 @@ import type {
     CreatePreApprovedQuoteItemAndComponentsInput,
     CreateServiceExecutionWithItemsInput,
     ServiceExecutionWithItems,
+    ListServiceOrdersStatusHistoryByServiceOrderId,
 } from "./service-order.types.ts";
 import { ServiceOrderStatus, QuoteStatus, QuoteItemDecision } from "./service-order.types.js";
 import { getPrisma } from "../../shared/config/database.js";
@@ -1053,6 +1054,20 @@ const findServiceExecutionWithItemsById = async (id: string): Promise<ServiceExe
     });
 };
 
+const listServiceOrdersStatusHistoryByServiceOrderId = async (
+    input: ListServiceOrdersStatusHistoryByServiceOrderId
+): Promise<ServiceOrderStatusHistoryRecord[]> => {
+    const prisma = getPrisma();
+    return prisma.serviceOrderStatusHistory.findMany({
+        where: {
+            serviceOrderId: input.serviceOrderId,
+        },
+        orderBy: {
+            createdAt: "asc",
+        },
+    });
+}
+
 export default {
     // Writer
     create,
@@ -1103,4 +1118,5 @@ export default {
     findQuoteEmailPayloadById,
     listDecidedQuoteItemsByServiceOrderId,
     findServiceExecutionWithItemsById,
+    listServiceOrdersStatusHistoryByServiceOrderId,
 };

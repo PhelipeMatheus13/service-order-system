@@ -31,6 +31,8 @@ import {
     ServiceExecutionWithItems,
     CompleteServiceExecutionItemsInput,
     DeliverServiceOrderInput,
+    ServiceOrderStatusHistoryRecord,
+    ListServiceOrdersStatusHistoryByServiceOrderId,
 } from "../../../../src/modules/service-order/service-order.types.js";
 // (shared)
 import { getPrisma } from "../../../../src/shared/config/database.js";
@@ -246,6 +248,9 @@ describe("Service Order Service (Unit)", () => {
         const input: ListServiceOrdersInput = {
             options: {
                 limit: 1,
+                customerId: null,
+                deviceId: null,
+                statuses: null,
             },
         };
 
@@ -4424,6 +4429,98 @@ describe("Service Order Service (Unit)", () => {
                 },
                 tx,
             );
+        });
+    });
+
+    describe("listServiceOrdersStatusHistoryByServiceOrderId", () => {
+        const validInput: ListServiceOrdersStatusHistoryByServiceOrderId = {
+            serviceOrderId: "uuid-service-order-123",
+        };
+
+        const mockServiceOrderRecord = {
+            id: validInput.serviceOrderId,
+            customerId: "uuid-customer-123",
+            deviceId: "uuid-device-123",
+            reportedProblem: "Screen is cracked and touch is not responding.",
+            status: "WAITING_DIAGNOSIS",
+            createdById: "uuid-user-123",
+            cancelledAt: null,
+            cancelReason: null,
+            finishedAt: null,
+            createdAt: new Date(),
+            updatedAt: null,
+        } as ServiceOrderRecord;
+
+        const mockHistory = [
+            {
+                id: "uuid-history-1",
+                serviceOrderId: validInput.serviceOrderId,
+                fromStatus: null,
+                toStatus: "WAITING_DIAGNOSIS",
+                changeSource: "USER",
+                changedById: "uuid-user-123",
+                createdAt: new Date("2026-01-01T10:00:00Z"),
+            },
+            {
+                id: "uuid-history-2",
+                serviceOrderId: validInput.serviceOrderId,
+                fromStatus: "AWAITING_APPROVAL",
+                toStatus: "AWAITING_MAINTENANCE",
+                changeSource: "USER",
+                changedById: "uuid-user-123",
+                createdAt: new Date("2026-01-01T11:00:00Z"),
+            },
+        ] as ServiceOrderStatusHistoryRecord[];
+
+        it("should throw if serviceOrderRepository.findById fails", async () => {
+            const error = new Error("fake error");
+            vi.mocked(serviceOrderRepository.findById).mockRejectedValue(error);
+
+            await expect(serviceOrderService.listServiceOrdersStatusHistoryByServiceOrderId(validInput))
+                .rejects.toThrow(error);
+
+            expect(serviceOrderRepository.listServiceOrdersStatusHistoryByServiceOrderId).not.toHaveBeenCalled();
+        });
+
+        it("should throw NOT_FOUND if service order does not exist", async () => {
+            vi.mocked(serviceOrderRepository.findById).mockResolvedValue(null);
+
+            await expect(serviceOrderService.listServiceOrdersStatusHistoryByServiceOrderId(validInput))
+                .rejects.toMatchObject({
+                    statusCode: 404,
+                    message: "Service order not found",
+                });
+
+            expect(serviceOrderRepository.listServiceOrdersStatusHistoryByServiceOrderId).not.toHaveBeenCalled();
+        });
+
+        it("should throw if serviceOrderRepository.listServiceOrdersStatusHistoryByServiceOrderId fails", async () => {
+            const error = new Error("fake error");
+            vi.mocked(serviceOrderRepository.findById).mockResolvedValue(mockServiceOrderRecord);
+            vi.mocked(serviceOrderRepository.listServiceOrdersStatusHistoryByServiceOrderId).mockRejectedValue(error);
+
+            await expect(serviceOrderService.listServiceOrdersStatusHistoryByServiceOrderId(validInput))
+                .rejects.toThrow(error);
+        });
+
+        it("should return the status history when the service order exists", async () => {
+            vi.mocked(serviceOrderRepository.findById).mockResolvedValue(mockServiceOrderRecord);
+            vi.mocked(serviceOrderRepository.listServiceOrdersStatusHistoryByServiceOrderId).mockResolvedValue(mockHistory);
+
+            const result = await serviceOrderService.listServiceOrdersStatusHistoryByServiceOrderId(validInput);
+
+            expect(serviceOrderRepository.findById).toHaveBeenCalledWith(validInput.serviceOrderId);
+            expect(serviceOrderRepository.listServiceOrdersStatusHistoryByServiceOrderId).toHaveBeenCalledWith(validInput);
+            expect(result).toBe(mockHistory);
+        });
+
+        it("should return an empty array when the service order exists but has no history", async () => {
+            vi.mocked(serviceOrderRepository.findById).mockResolvedValue(mockServiceOrderRecord);
+            vi.mocked(serviceOrderRepository.listServiceOrdersStatusHistoryByServiceOrderId).mockResolvedValue([]);
+
+            const result = await serviceOrderService.listServiceOrdersStatusHistoryByServiceOrderId(validInput);
+
+            expect(result).toEqual([]);
         });
     });
 });

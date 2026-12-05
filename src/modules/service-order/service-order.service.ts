@@ -29,6 +29,8 @@ import {
     ServiceExecutionWithItems,
     CompleteServiceExecutionItemsInput,
     DeliverServiceOrderInput,
+    ServiceOrderStatusHistoryRecord,
+    ListServiceOrdersStatusHistoryByServiceOrderId,
 } from "./service-order.types.js";
 import { ServiceOrderStatus, QuoteStatus, QuoteItemDecision } from "./service-order.types.js";
 import { getPrisma } from "../../shared/config/database.js";
@@ -1159,6 +1161,16 @@ const deliverServiceOrder = async (input: DeliverServiceOrderInput): Promise<voi
     }
 };
 
+const listServiceOrdersStatusHistoryByServiceOrderId = async (
+    input: ListServiceOrdersStatusHistoryByServiceOrderId
+): Promise<ServiceOrderStatusHistoryRecord[]> => {
+    const serviceOrder = await serviceOrderRepository.findById(input.serviceOrderId);
+    if (!serviceOrder) {
+        throw notFound({ message: "Service order not found" });
+    }
+    return serviceOrderRepository.listServiceOrdersStatusHistoryByServiceOrderId(input);
+};
+
 export default {
     createServiceOrder,
     getServiceOrderById,
@@ -1189,4 +1201,5 @@ export default {
     createServiceExecutionWithItems,
     completeServiceExecutionItems,
     deliverServiceOrder,
+    listServiceOrdersStatusHistoryByServiceOrderId,
 };

@@ -7,7 +7,8 @@ import {
     FindingRecord,
     QuoteRecord,
     QuoteItemWithComponents,
-    ServiceExecutionWithItems
+    ServiceExecutionWithItems,
+    ServiceOrderStatusHistoryRecord
 } from "../../../../src/modules/service-order/service-order.types.js";
 // (local modules)
 import serviceOrderController from "../../../../src/modules/service-order/service-order.controller.js";
@@ -2035,6 +2036,66 @@ describe("Service Order Controller (Unit)", () => {
             vi.mocked(serviceOrderService).deliverServiceOrder.mockRejectedValue(error);
 
             await serviceOrderController.deliverServiceOrder(req, res, next);
+
+            expect(next).toHaveBeenCalledWith(error);
+            expect(res.status).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("listServiceOrdersStatusHistory", () => {
+        it("should return 200 with the status history", async () => {
+            req.params.id = "uuid-service-order-123";
+
+            const mockHistory = [
+                {
+                    id: "uuid-history-1",
+                    serviceOrderId: "uuid-service-order-123",
+                    fromStatus: null,
+                    toStatus: "WAITING_DIAGNOSIS",
+                    changeSource: "USER",
+                    changedById: "uuid-user-123",
+                    createdAt: new Date(),
+                },
+            ] as ServiceOrderStatusHistoryRecord[];
+
+            vi.mocked(serviceOrderService).listServiceOrdersStatusHistoryByServiceOrderId.mockResolvedValue(mockHistory);
+
+            await serviceOrderController.listServiceOrdersStatusHistory(req, res, next);
+
+            expect(serviceOrderService.listServiceOrdersStatusHistoryByServiceOrderId).toHaveBeenCalledWith({
+                serviceOrderId: "uuid-service-order-123",
+            });
+
+            expect(res.status).toHaveBeenCalledWith(200);
+            expect(res.json).toHaveBeenCalledWith({
+                success: true,
+                data: mockHistory,
+                message: "Service order status history retrieved successfully",
+            });
+            expect(next).not.toHaveBeenCalled();
+        });
+
+        it("should call next with badRequest error if id is missing", async () => {
+            req.params = {};
+
+            await serviceOrderController.listServiceOrdersStatusHistory(req, res, next);
+
+            expect(next).toHaveBeenCalledWith(expect.objectContaining({
+                statusCode: 400,
+                code: "BAD_REQUEST",
+                message: "Service order ID is required",
+            }));
+            expect(serviceOrderService.listServiceOrdersStatusHistoryByServiceOrderId).not.toHaveBeenCalled();
+            expect(res.status).not.toHaveBeenCalled();
+        });
+
+        it("should propagate error when service fails", async () => {
+            req.params.id = "uuid-service-order-123";
+
+            const error = new Error("Service error");
+            vi.mocked(serviceOrderService).listServiceOrdersStatusHistoryByServiceOrderId.mockRejectedValue(error);
+
+            await serviceOrderController.listServiceOrdersStatusHistory(req, res, next);
 
             expect(next).toHaveBeenCalledWith(error);
             expect(res.status).not.toHaveBeenCalled();
