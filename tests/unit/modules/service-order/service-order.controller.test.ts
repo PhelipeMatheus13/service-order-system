@@ -119,24 +119,29 @@ describe("Service Order Controller (Unit)", () => {
     });
 
     describe("listServiceOrders", () => {
-        it("should return 200 with service orders data", async () => {
-            req.query.limit = "1";
+        const mockServiceOrders = [
+            {
+                id: "uuid-service-order-123",
+                customerId: "uuid-customer-123",
+                deviceId: "uuid-device-123",
+                reportedProblem: "Screen is cracked and touch is not responding.",
+                status: "WAITING_DIAGNOSIS",
+                createdById: "uuid-user-123",
+                cancelledAt: null,
+                cancelReason: null,
+                finishedAt: null,
+                createdAt: new Date(),
+                updatedAt: null,
+            },
+        ] as ServiceOrderRecord[];
 
-            const mockServiceOrders = [
-                {
-                    id: "uuid-service-order-123",
-                    customerId: "uuid-customer-123",
-                    deviceId: "uuid-device-123",
-                    reportedProblem: "Screen is cracked and touch is not responding.",
-                    status: "WAITING_DIAGNOSIS",
-                    createdById: "uuid-user-123",
-                    cancelledAt: null,
-                    cancelReason: null,
-                    finishedAt: null,
-                    createdAt: new Date(),
-                    updatedAt: null,
-                },
-            ] as ServiceOrderRecord[];
+        it("should return 200 with service orders data and pass all filters to the service", async () => {
+            req.query = {
+                limit: "10",
+                customerId: "uuid-customer-123",
+                deviceId: "uuid-device-123",
+                status: "AWAITING_QUOTE",
+            };
 
             vi.mocked(serviceOrderService).listServiceOrders.mockResolvedValue(mockServiceOrders);
 
@@ -144,7 +149,10 @@ describe("Service Order Controller (Unit)", () => {
 
             expect(serviceOrderService.listServiceOrders).toHaveBeenCalledWith({
                 options: {
-                    limit: 1,
+                    limit: 10,
+                    customerId: "uuid-customer-123",
+                    deviceId: "uuid-device-123",
+                    statuses: ["AWAITING_QUOTE"],
                 },
             });
 
@@ -156,8 +164,32 @@ describe("Service Order Controller (Unit)", () => {
             expect(next).not.toHaveBeenCalled();
         });
 
-        it("should default limit to null when query.limit is absent", async () => {
-            const mockServiceOrders = [] as ServiceOrderRecord[];
+        it("should default all filters to null when no query params are provided", async () => {
+            req.query = {};
+
+            vi.mocked(serviceOrderService).listServiceOrders.mockResolvedValue([]);
+
+            await serviceOrderController.listServiceOrders(req, res, next);
+
+            expect(serviceOrderService.listServiceOrders).toHaveBeenCalledWith({
+                options: {
+                    limit: null,
+                    customerId: null,
+                    deviceId: null,
+                    statuses: null,
+                },
+            });
+
+            expect(res.status).toHaveBeenCalledWith(200);
+            expect(res.json).toHaveBeenCalledWith({
+                success: true,
+                data: [],
+            });
+            expect(next).not.toHaveBeenCalled();
+        });
+
+        it("should accept a single status query param and wrap it in an array", async () => {
+            req.query = { status: "IN_MAINTENANCE" };
 
             vi.mocked(serviceOrderService).listServiceOrders.mockResolvedValue(mockServiceOrders);
 
@@ -166,15 +198,76 @@ describe("Service Order Controller (Unit)", () => {
             expect(serviceOrderService.listServiceOrders).toHaveBeenCalledWith({
                 options: {
                     limit: null,
+                    customerId: null,
+                    deviceId: null,
+                    statuses: ["IN_MAINTENANCE"],
                 },
             });
 
             expect(res.status).toHaveBeenCalledWith(200);
-            expect(res.json).toHaveBeenCalledWith({
-                success: true,
-                data: mockServiceOrders,
-            });
             expect(next).not.toHaveBeenCalled();
+        });
+
+        it("should accept multiple statuses as an array query param", async () => {
+            req.query = { status: ["AWAITING_QUOTE", "IN_MAINTENANCE", "AWAITING_DELIVERY"] };
+
+            vi.mocked(serviceOrderService).listServiceOrders.mockResolvedValue(mockServiceOrders);
+
+            await serviceOrderController.listServiceOrders(req, res, next);
+
+            expect(serviceOrderService.listServiceOrders).toHaveBeenCalledWith({
+                options: {
+                    limit: null,
+                    customerId: null,
+                    deviceId: null,
+                    statuses: ["AWAITING_QUOTE", "IN_MAINTENANCE", "AWAITING_DELIVERY"],
+                },
+            });
+
+            expect(res.status).toHaveBeenCalledWith(200);
+            expect(next).not.toHaveBeenCalled();
+        });
+
+        it("should call next with badRequest when a single invalid status is provided", async () => {
+            req.query = { status: "NOT_A_REAL_STATUS" };
+
+            await serviceOrderController.listServiceOrders(req, res, next);
+
+            expect(next).toHaveBeenCalledWith(expect.objectContaining({
+                statusCode: 400,
+                code: "BAD_REQUEST",
+                message: "Invalid status filter",
+                details: { invalidStatuses: ["NOT_A_REAL_STATUS"] },
+            }));
+            expect(serviceOrderService.listServiceOrders).not.toHaveBeenCalled();
+            expect(res.status).not.toHaveBeenCalled();
+        });
+
+        it("should call next with badRequest and report every invalid status in details", async () => {
+            req.query = { status: ["AWAITING_QUOTE", "NOT_A_REAL_STATUS", "IN_MAINTENANCE", "NOT_A_REAL_STATUS_2"] };
+
+            await serviceOrderController.listServiceOrders(req, res, next);
+
+            expect(next).toHaveBeenCalledWith(expect.objectContaining({
+                statusCode: 400,
+                code: "BAD_REQUEST",
+                message: "Invalid status filter",
+                details: { invalidStatuses: ["NOT_A_REAL_STATUS", "NOT_A_REAL_STATUS_2"] },
+            }));
+            expect(serviceOrderService.listServiceOrders).not.toHaveBeenCalled();
+            expect(res.status).not.toHaveBeenCalled();
+        });
+
+        it("should propagate error when service fails", async () => {
+            req.query = {};
+
+            const error = new Error("Service error");
+            vi.mocked(serviceOrderService).listServiceOrders.mockRejectedValue(error);
+
+            await serviceOrderController.listServiceOrders(req, res, next);
+
+            expect(next).toHaveBeenCalledWith(error);
+            expect(res.status).not.toHaveBeenCalled();
         });
     });
 

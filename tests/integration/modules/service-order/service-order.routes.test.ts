@@ -925,8 +925,42 @@ describe("Service Order Routes (Integration)", () => {
     });
 
     describe("GET /service-orders", () => {
-        it("should return service orders ordered by creation date descending and respect the given limit", async () => {
+        it("should return service orders matching the query filters", async () => {
             const { user, customer, device } = await new ServiceOrderBuilder(prisma)
+                .withUser({ role: "ATTENDANT" })
+                .withCustomer()
+                .withDevice()
+                .withServiceOrder({ status: "AWAITING_QUOTE" })
+                .build();
+
+            // Second scenario, different customer — should be excluded by the customerId filter
+            await new ServiceOrderBuilder(prisma)
+                .withUser({ role: "ATTENDANT", email: "user.other@example.com" })
+                .withCustomer({ email: "customer.other@example.com" })
+                .withDevice()
+                .withServiceOrder({ status: "AWAITING_QUOTE" })
+                .build();
+
+            const accessToken = generateAccessToken(user.id, "ATTENDANT");
+
+            const res = await request(app)
+                .get("/service-orders")
+                .set("Authorization", `Bearer ${accessToken}`)
+                .query({
+                    customerId: customer.id,
+                    status: ["AWAITING_QUOTE", "AWAITING_DELIVERY"],
+                });
+
+            expect(res.statusCode).toBe(200);
+            expect(res.body.success).toBe(true);
+            expect(res.body.data).toHaveLength(1);
+            expect(res.body.data[0].customerId).toBe(customer.id);
+            expect(res.body.data[0].deviceId).toBe(device.id);
+            expect(res.body.data[0].status).toBe("AWAITING_QUOTE");
+        });
+
+        it("should return 400 when the status query param is invalid", async () => {
+            const { user } = await new ServiceOrderBuilder(prisma)
                 .withUser({ role: "ATTENDANT" })
                 .withCustomer()
                 .withDevice()
@@ -934,47 +968,21 @@ describe("Service Order Routes (Integration)", () => {
 
             const accessToken = generateAccessToken(user.id, "ATTENDANT");
 
-            const now = new Date();
-
-            const serviceOrders = await prisma.serviceOrder.createManyAndReturn({
-                data: [
-                    {
-                        customerId: customer.id,
-                        deviceId: device.id,
-                        reportedProblem: "Screen is cracked and touch is not responding.",
-                        createdById: user.id,
-                        createdAt: new Date(now.getTime() - 60 * 60 * 1000),
-                        finishedAt: new Date(now.getTime() - 30 * 60 * 1000), // (only 1 Service Order active for the device)
-                    },
-                    {
-                        customerId: customer.id,
-                        deviceId: device.id,
-                        reportedProblem: "Battery drains too fast.",
-                        createdById: user.id,
-                        createdAt: now,
-                    },
-                ],
-            });
-
-            const newerServiceOrder = serviceOrders.find(
-                (so) => so.reportedProblem === "Battery drains too fast.",
-            )!;
-
             const res = await request(app)
                 .get("/service-orders")
                 .set("Authorization", `Bearer ${accessToken}`)
-                .query({ limit: 1 });
+                .query({ status: "NOT_A_REAL_STATUS" });
 
-            expect(res.statusCode).toBe(200);
-            expect(res.body.success).toBe(true);
-            expect(res.body.data).toHaveLength(1);
-            expect(res.body.data[0].id).toBe(newerServiceOrder.id);
-            expect(res.body.data[0].customerId).toBe(customer.id);
-            expect(res.body.data[0].deviceId).toBe(device.id);
-            expect(res.body.data[0].reportedProblem).toBe("Battery drains too fast.");
-            expect(res.body.data[0].status).toBe("WAITING_DIAGNOSIS");
-            expect(res.body.data[0].createdAt).toBeTruthy();
-            expect(res.body.data[0].updatedAt).toBeNull();
+            expect(res.statusCode).toBe(400);
+            expect(res.body.success).toBe(false);
+            expect(res.body.error.code).toBe("BAD_REQUEST");
+            expect(res.body.error.details.invalidStatuses).toEqual(["NOT_A_REAL_STATUS"]);
+        });
+
+        it("should return 401 when the access token is missing", async () => {
+            const res = await request(app).get("/service-orders");
+
+            expect(res.statusCode).toBe(401);
         });
     });
 

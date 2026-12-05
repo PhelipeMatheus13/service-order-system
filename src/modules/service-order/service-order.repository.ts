@@ -734,7 +734,7 @@ const createServiceExecutionWithItems = async (
     });
 };
 
-const completeExecutedItems = async ( executedItemIds: string[], tx: Prisma.TransactionClient): Promise<number> => {
+const completeExecutedItems = async (executedItemIds: string[], tx: Prisma.TransactionClient): Promise<number> => {
     // Batch update: one statement for all items. 
     // only update executed_items that are not already completed (completed_at IS NULL).
     // return the number of rows updated (count of completed items).
@@ -825,6 +825,11 @@ const list = async (input: ListServiceOrdersInput): Promise<ServiceOrderRecord[]
 
     return prisma.serviceOrder.findMany({
         take: limit,
+        where: {
+            customerId: input.options.customerId ?? undefined,
+            deviceId: input.options.deviceId ?? undefined,
+            status: input.options.statuses ? { in: input.options.statuses } : undefined,
+        },
         orderBy: {
             createdAt: "desc",
         },
