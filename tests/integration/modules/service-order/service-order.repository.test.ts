@@ -4054,6 +4054,34 @@ describe("Service Order Repository (Integration)", () => {
             });
         });
 
+        describe("findDiagnosisByServiceOrderId", () => {
+            it("should return the diagnosis if a diagnosis with the given ID exists", async () => {
+                const { user, serviceOrder, diagnosis } = await new ServiceOrderBuilder(prisma)
+                    .withUser({ role: "TECHNICIAN" })
+                    .withCustomer()
+                    .withDevice()
+                    .withServiceOrder({ status: "IN_DIAGNOSIS" })
+                    .withDiagnosis()
+                    .build();
+
+                const foundDiagnosis = await serviceOrderRepository.findDiagnosisByServiceOrderId(serviceOrder!.id);
+
+                expect(foundDiagnosis).toBeTruthy();
+                expect(foundDiagnosis?.id).toBe(diagnosis!.id);
+                expect(foundDiagnosis?.serviceOrderId).toBe(serviceOrder!.id);
+                expect(foundDiagnosis?.createdById).toBe(user.id);
+                expect(foundDiagnosis?.result).toBeNull();
+                expect(foundDiagnosis?.completedAt).toBeNull();
+                expect(foundDiagnosis?.createdAt).toBeTruthy();
+            });
+
+            it("should return null if a diagnosis with the given ID does not exist", async () => {
+                const diagnosis = await serviceOrderRepository.findDiagnosisByServiceOrderId("0c6f9075-b4f9-46fb-bd17-f8659cfbd6aa");
+
+                expect(diagnosis).toBeNull();
+            });
+        });
+
         describe("findFindingById", () => {
             it("should return the finding if a finding with the given ID exists", async () => {
                 const { user, diagnosis, findings } = await new ServiceOrderBuilder(prisma)
@@ -4906,4 +4934,4 @@ describe("Service Order Repository (Integration)", () => {
             });
         });
     });
-});
+}); 

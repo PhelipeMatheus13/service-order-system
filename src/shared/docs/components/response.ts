@@ -398,6 +398,37 @@ const serviceExecutionNotFoundError = registry.registerComponent("responses", "s
     },
 });
 
+const serviceOrderOrDiagnosisNotFoundError = registry.registerComponent("responses", "serviceOrderOrDiagnosisNotFoundError", {
+    description: "service order or diagnosis not found or does not exist",
+    content: {
+        "application/json": {
+            schema: { $ref: "#/components/schemas/Error" },
+            examples: {
+                serviceOrderNotFound: {
+                    summary: "Service order not found",
+                    value: {
+                        success: false,
+                        error: {
+                            code: "NOT_FOUND",
+                            message: "Service order not found",
+                        },
+                    },
+                },
+                diagnosisNotFound: {
+                    summary: "Diagnosis not found",
+                    value: {
+                        success: false,
+                        error: {
+                            code: "NOT_FOUND",
+                            message: "Diagnosis not found",
+                        },
+                    },
+                },
+            },
+        },
+    },
+});
+
 // 409
 const emailAlreadyExistsError = registry.registerComponent("responses", "emailAlreadyExistsError", {
     description: "Email already in use",
@@ -1756,6 +1787,7 @@ export {
     updateQuoteItemAndComponentsNotFoundError,
     quoteOrServiceOrderNotFoundError,
     serviceExecutionNotFoundError,
+    serviceOrderOrDiagnosisNotFoundError,
     // 409
     emailAlreadyExistsError,
     deviceUniqueConstraintError,

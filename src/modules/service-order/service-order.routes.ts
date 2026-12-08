@@ -876,6 +876,47 @@ router.get("/diagnoses/:id", checkAccessToken, serviceOrderController.getDiagnos
 registry.registerPath({
     tags: ["Diagnosis"],
     method: "get",
+    path: "/service-orders/{id}/diagnoses",
+    summary: "Get a diagnosis by service order ID",
+    security: [{ bearerAuth: [] }],
+    request: {
+        params: z.object({ id: z.string() }),
+    },
+    responses: {
+        200: {
+            description: "Diagnosis retrieved successfully",
+            content: {
+                "application/json": {
+                    schema: z.object({
+                        success: z.boolean().openapi({ example: true }),
+                        data: diagnosisSchema,
+                    }),
+                },
+            },
+        },
+        400: { $ref: "#/components/responses/missingServiceOrderIdError" },
+        401: {
+            description: "Missing, invalid or expired access token",
+            content: {
+                "application/json": {
+                    schema: errorSchema,
+                    examples: {
+                        missingAccessToken: { $ref: "#/components/examples/missingAccessToken" },
+                        invalidAccessToken: { $ref: "#/components/examples/invalidAccessToken" },
+                        accessTokenExpired: { $ref: "#/components/examples/accessTokenExpired" },
+                    },
+                },
+            },
+        },
+        404: { $ref: "#/components/responses/serviceOrderOrDiagnosisNotFoundError" },
+        500: { $ref: "#/components/responses/internalError" },
+    }
+});
+router.get("/:id/diagnoses", checkAccessToken, serviceOrderController.getDiagnosisByServiceOrderId);
+
+registry.registerPath({
+    tags: ["Diagnosis"],
+    method: "get",
     path: "/service-orders/diagnoses/{id}/findings",
     summary: "Get findings by diagnosis ID",
     security: [{ bearerAuth: [] }],

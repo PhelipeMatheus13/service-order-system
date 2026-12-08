@@ -673,6 +673,87 @@ describe("Service Order Service (Unit)", () => {
         });
     });
 
+    describe("getDiagnosisByServiceOrderId", () => {
+        const serviceOrderId = "uuid-service-order-123";
+
+        const mockServiceOrderRecord = {
+            id: serviceOrderId,
+            customerId: "uuid-customer-123",
+            deviceId: "uuid-device-123",
+            reportedProblem: "Screen is cracked and touch is not responding.",
+            status: "WAITING_DIAGNOSIS",
+            createdById: "uuid-user-123",
+            cancelledAt: null,
+            cancelReason: null,
+            finishedAt: null,
+            createdAt: new Date(),
+            updatedAt: null,
+        } as ServiceOrderRecord;
+
+        const mockDiagnosisRecord = {
+            id: "uuid-diagnosis-123",
+            serviceOrderId: serviceOrderId,
+            createdById: "uuid-user-123",
+            result: null,
+            completedById: null,
+            completedAt: null,
+            createdAt: new Date(),
+        } as DiagnosisRecord;
+
+        it("should throw if serviceOrderRepository.findById fails", async () => {
+            const error = new Error("fake error");
+            vi.mocked(serviceOrderRepository.findById).mockRejectedValue(error);
+
+            await expect(serviceOrderService.getDiagnosisByServiceOrderId(serviceOrderId))
+                .rejects.toThrow(error);
+
+            expect(serviceOrderRepository.findDiagnosisByServiceOrderId).not.toHaveBeenCalled();
+        });
+
+        it("should throw NOT_FOUND if service order does not exist", async () => {
+            vi.mocked(serviceOrderRepository.findById).mockResolvedValue(null);
+
+            await expect(serviceOrderService.getDiagnosisByServiceOrderId(serviceOrderId))
+                .rejects.toMatchObject({
+                    statusCode: 404,
+                    message: "Service order not found",
+                });
+
+            expect(serviceOrderRepository.findDiagnosisByServiceOrderId).not.toHaveBeenCalled();
+        });
+
+        it("should throw if serviceOrderRepository.findDiagnosisByServiceOrderId fails", async () => {
+            const error = new Error("fake error");
+            vi.mocked(serviceOrderRepository.findById).mockResolvedValue(mockServiceOrderRecord);
+            vi.mocked(serviceOrderRepository.findDiagnosisByServiceOrderId).mockRejectedValue(error);
+
+            await expect(serviceOrderService.getDiagnosisByServiceOrderId(serviceOrderId))
+                .rejects.toThrow(error);
+        });
+
+        it("should throw NOT_FOUND if diagnosis does not exist for the service order", async () => {
+            vi.mocked(serviceOrderRepository.findById).mockResolvedValue(mockServiceOrderRecord);
+            vi.mocked(serviceOrderRepository.findDiagnosisByServiceOrderId).mockResolvedValue(null);
+
+            await expect(serviceOrderService.getDiagnosisByServiceOrderId(serviceOrderId))
+                .rejects.toMatchObject({
+                    statusCode: 404,
+                    message: "Diagnosis not found",
+                });
+        });
+
+        it("should return the diagnosis when both service order and diagnosis exist", async () => {
+            vi.mocked(serviceOrderRepository.findById).mockResolvedValue(mockServiceOrderRecord);
+            vi.mocked(serviceOrderRepository.findDiagnosisByServiceOrderId).mockResolvedValue(mockDiagnosisRecord);
+
+            const result = await serviceOrderService.getDiagnosisByServiceOrderId(serviceOrderId);
+
+            expect(serviceOrderRepository.findById).toHaveBeenCalledWith(serviceOrderId);
+            expect(serviceOrderRepository.findDiagnosisByServiceOrderId).toHaveBeenCalledWith(serviceOrderId);
+            expect(result).toBe(mockDiagnosisRecord);
+        });
+    });
+
     describe("createFinding", () => {
         const validInput: CreateFindingInput = {
             diagnosisId: "uuid-diagnosis-123",

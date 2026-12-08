@@ -842,6 +842,15 @@ const findDiagnosisById = async (id: string): Promise<DiagnosisRecord | null> =>
     return prisma.diagnosis.findUnique({ where: { id } });
 };
 
+const findDiagnosisByServiceOrderId = async (serviceOrderId: string): Promise<DiagnosisRecord | null> => {
+    const prisma = getPrisma();
+    return prisma.diagnosis.findFirst({
+        where: {
+            serviceOrderId,
+        },
+    });
+};
+
 const findFindingById = async (id: string): Promise<FindingRecord | null> => {
     const prisma = getPrisma();
     return prisma.finding.findUnique({ where: { id } });
@@ -1066,7 +1075,7 @@ const listServiceOrdersStatusHistoryByServiceOrderId = async (
             createdAt: "asc",
         },
     });
-}
+};
 
 export default {
     // Writer
@@ -1106,6 +1115,7 @@ export default {
     findById,
     list,
     findDiagnosisById,
+    findDiagnosisByServiceOrderId,
     findFindingById,
     countRepairableFindings,
     listFindingsByDiagnosisId,
