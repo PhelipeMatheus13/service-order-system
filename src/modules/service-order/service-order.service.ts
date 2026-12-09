@@ -1181,6 +1181,14 @@ const listServiceOrdersStatusHistoryByServiceOrderId = async (
     return serviceOrderRepository.listServiceOrdersStatusHistoryByServiceOrderId(input);
 };
 
+const getServiceExecutionWithItemsById = async (ServiceExecutionId: string): Promise<ServiceExecutionWithItems> => {
+    const serviceExecutionWithItems = await serviceOrderRepository.findServiceExecutionWithItemsById(ServiceExecutionId);
+    if (!serviceExecutionWithItems) {
+        throw notFound({ message: "Service execution not found" });
+    }
+    return serviceExecutionWithItems;
+};
+
 export default {
     createServiceOrder,
     getServiceOrderById,
@@ -1213,4 +1221,5 @@ export default {
     completeServiceExecutionItems,
     deliverServiceOrder,
     listServiceOrdersStatusHistoryByServiceOrderId,
+    getServiceExecutionWithItemsById,
 };

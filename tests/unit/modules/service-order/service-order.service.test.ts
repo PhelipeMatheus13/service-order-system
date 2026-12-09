@@ -4604,4 +4604,52 @@ describe("Service Order Service (Unit)", () => {
             expect(result).toEqual([]);
         });
     });
+
+    describe("getServiceExecutionWithItemsById", () => {
+        const serviceExecutionId = "uuid-execution-123";
+
+        const mockExecution = {
+            id: serviceExecutionId,
+            serviceOrderId: "uuid-service-order-123",
+            performedById: "uuid-user-123",
+            startedAt: new Date(),
+            completedAt: null,
+            executedItems: [
+                {
+                    id: "uuid-executed-1",
+                    serviceExecutionId,
+                    quoteItemId: "uuid-item-1",
+                    createdAt: new Date(),
+                    completedAt: null,
+                },
+            ],
+        } as ServiceExecutionWithItems;
+
+        it("should throw if serviceOrderRepository.findServiceExecutionWithItemsById fails", async () => {
+            const error = new Error("fake error");
+            vi.mocked(serviceOrderRepository.findServiceExecutionWithItemsById).mockRejectedValue(error);
+
+            await expect(serviceOrderService.getServiceExecutionWithItemsById(serviceExecutionId))
+                .rejects.toThrow(error);
+        });
+
+        it("should throw NOT_FOUND if service execution does not exist", async () => {
+            vi.mocked(serviceOrderRepository.findServiceExecutionWithItemsById).mockResolvedValue(null);
+
+            await expect(serviceOrderService.getServiceExecutionWithItemsById(serviceExecutionId))
+                .rejects.toMatchObject({
+                    statusCode: 404,
+                    message: "Service execution not found",
+                });
+        });
+
+        it("should return the service execution with its executed items", async () => {
+            vi.mocked(serviceOrderRepository.findServiceExecutionWithItemsById).mockResolvedValue(mockExecution);
+
+            const result = await serviceOrderService.getServiceExecutionWithItemsById(serviceExecutionId);
+
+            expect(serviceOrderRepository.findServiceExecutionWithItemsById).toHaveBeenCalledWith(serviceExecutionId);
+            expect(result).toBe(mockExecution);
+        });
+    });
 });

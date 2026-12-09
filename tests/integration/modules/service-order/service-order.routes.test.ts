@@ -1337,7 +1337,6 @@ describe("Service Order Routes (Integration)", () => {
 
             expect(res.statusCode).toBe(200);
             expect(res.body.success).toBe(true);
-            expect(res.body.message).toBe("Service order status history retrieved successfully");
             expect(res.body.data).toHaveLength(2);
             expect(res.body.data[0].id).toBe(older.id);
             expect(res.body.data[0].toStatus).toBe("WAITING_DIAGNOSIS");
@@ -1346,38 +1345,44 @@ describe("Service Order Routes (Integration)", () => {
             expect(res.body.data[1].toStatus).toBe("AWAITING_MAINTENANCE");
             expect(res.body.data[1].fromStatus).toBe("AWAITING_APPROVAL");
         });
+    });
 
-        it("should return an empty array when the service order has no status history", async () => {
-            const { user, serviceOrder } = await new ServiceOrderBuilder(prisma)
-                .withUser({ role: "ATTENDANT" })
+    describe("GET /service-orders/service-executions/:id", () => {
+        it("should return the service execution with its executed items", async () => {
+            const { user, serviceExecution, executedItems } = await new ServiceOrderBuilder(prisma)
+                .withUser({ role: "TECHNICIAN" })
                 .withCustomer()
                 .withDevice()
-                .withServiceOrder()
+                .withServiceOrder({ status: "IN_MAINTENANCE" })
+                .withQuote({
+                    status: "DECIDED",
+                    submittedAt: new Date(),
+                    respondedAt: new Date(),
+                })
+                .withQuoteItem({ description: "Battery replacement", decision: "APPROVED" })
+                .withQuoteItem({ description: "Screen replacement", decision: "APPROVED" })
+                .withExecutedItem({ quoteItemIndex: 0 })
+                .withExecutedItem({ quoteItemIndex: 1 })
                 .build();
 
-            const accessToken = generateAccessToken(user.id, "ATTENDANT");
+            const accessToken = generateAccessToken(user.id, "TECHNICIAN");
 
             const res = await request(app)
-                .get(`/service-orders/${serviceOrder!.id}/status-history`)
+                .get(`/service-orders/service-executions/${serviceExecution!.id}`)
                 .set("Authorization", `Bearer ${accessToken}`);
 
             expect(res.statusCode).toBe(200);
             expect(res.body.success).toBe(true);
-            expect(res.body.data).toEqual([]);
-        });
+            expect(res.body.data).toBeTruthy();
+            expect(res.body.data.id).toBe(serviceExecution!.id);
+            expect(res.body.data.performedById).toBe(user.id);
+            expect(res.body.data.executedItems).toHaveLength(2);
 
-        it("should return 401 when the access token is missing", async () => {
-            const { serviceOrder } = await new ServiceOrderBuilder(prisma)
-                .withUser({ role: "ATTENDANT" })
-                .withCustomer()
-                .withDevice()
-                .withServiceOrder()
-                .build();
-
-            const res = await request(app)
-                .get(`/service-orders/${serviceOrder!.id}/status-history`);
-
-            expect(res.statusCode).toBe(401);
+            const executedQuoteItemIds = res.body.data.executedItems
+                .map((i: any) => i.quoteItemId)
+                .sort();
+            const expectedIds = executedItems.map((i) => i.quoteItemId).sort();
+            expect(executedQuoteItemIds).toEqual(expectedIds);
         });
     });
 

@@ -2111,7 +2111,6 @@ describe("Service Order Controller (Unit)", () => {
             expect(res.json).toHaveBeenCalledWith({
                 success: true,
                 data: mockHistory,
-                message: "Service order status history retrieved successfully",
             });
             expect(next).not.toHaveBeenCalled();
         });
@@ -2137,6 +2136,63 @@ describe("Service Order Controller (Unit)", () => {
             vi.mocked(serviceOrderService).listServiceOrdersStatusHistoryByServiceOrderId.mockRejectedValue(error);
 
             await serviceOrderController.listServiceOrdersStatusHistory(req, res, next);
+
+            expect(next).toHaveBeenCalledWith(error);
+            expect(res.status).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("getServiceExecutionWithItemsById", () => {
+        it("should return 200 with the service execution and its items", async () => {
+            req.params.id = "uuid-execution-123";
+
+            const mockExecutionWithItems = {
+                id: "uuid-execution-123",
+                serviceOrderId: "uuid-service-order-123",
+                performedById: "uuid-user-123",
+                startedAt: new Date(),
+                completedAt: null,
+                executedItems: [
+                    { id: "uuid-executed-1", serviceExecutionId: "uuid-execution-123", quoteItemId: "uuid-item-1", createdAt: new Date(), completedAt: null },
+                    { id: "uuid-executed-2", serviceExecutionId: "uuid-execution-123", quoteItemId: "uuid-item-2", createdAt: new Date(), completedAt: null },
+                ],
+            } as ServiceExecutionWithItems;
+
+            vi.mocked(serviceOrderService).getServiceExecutionWithItemsById.mockResolvedValue(mockExecutionWithItems);
+
+            await serviceOrderController.getServiceExecutionWithItemsById(req, res, next);
+
+            expect(serviceOrderService.getServiceExecutionWithItemsById).toHaveBeenCalledWith("uuid-execution-123");
+
+            expect(res.status).toHaveBeenCalledWith(200);
+            expect(res.json).toHaveBeenCalledWith({
+                success: true,
+                data: mockExecutionWithItems,
+            });
+            expect(next).not.toHaveBeenCalled();
+        });
+
+        it("should call next with badRequest error if id is missing", async () => {
+            req.params = {};
+
+            await serviceOrderController.getServiceExecutionWithItemsById(req, res, next);
+
+            expect(next).toHaveBeenCalledWith(expect.objectContaining({
+                statusCode: 400,
+                code: "BAD_REQUEST",
+                message: "Service execution ID is required",
+            }));
+            expect(serviceOrderService.getServiceExecutionWithItemsById).not.toHaveBeenCalled();
+            expect(res.status).not.toHaveBeenCalled();
+        });
+
+        it("should propagate error when service fails", async () => {
+            req.params.id = "uuid-execution-123";
+
+            const error = new Error("Service error");
+            vi.mocked(serviceOrderService).getServiceExecutionWithItemsById.mockRejectedValue(error);
+
+            await serviceOrderController.getServiceExecutionWithItemsById(req, res, next);
 
             expect(next).toHaveBeenCalledWith(error);
             expect(res.status).not.toHaveBeenCalled();
