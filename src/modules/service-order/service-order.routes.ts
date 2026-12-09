@@ -1160,6 +1160,88 @@ registry.registerPath({
 });
 router.get("/:id/status-history", checkAccessToken, serviceOrderController.listServiceOrdersStatusHistory);
 
+registry.registerPath({
+    tags: ["Service-execution"],
+    method: "get",
+    path: "/service-orders/service-executions/{id}",
+    summary: "Get service execution with items by ID",
+    security: [{ bearerAuth: [] }],
+    request: {
+        params: z.object({ id: z.string() }),
+    },
+    responses: {
+        200: {
+            description: "Service execution with items retrieved successfully",
+            content: {
+                "application/json": {
+                    schema: z.object({
+                        success: z.boolean().openapi({ example: true }),
+                        data: serviceExecutionWithItemsSchema,
+                    }),
+                },
+            },
+        },
+        400: { $ref: "#/components/responses/missingServiceExecutionIdError" },
+        401: {
+            description: "Missing, invalid or expired access token",
+            content: {
+                "application/json": {
+                    schema: errorSchema,
+                    examples: {
+                        missingAccessToken: { $ref: "#/components/examples/missingAccessToken" },
+                        invalidAccessToken: { $ref: "#/components/examples/invalidAccessToken" },
+                        accessTokenExpired: { $ref: "#/components/examples/accessTokenExpired" },
+                    },
+                },
+            },
+        },
+        404: { $ref: "#/components/responses/serviceExecutionNotFoundError" },
+        500: { $ref: "#/components/responses/internalError" },
+    }
+})
+router.get("/service-executions/:id", checkAccessToken, serviceOrderController.getServiceExecutionWithItemsById);
+
+registry.registerPath({
+    tags: ["Service-execution"],
+    method: "get",
+    path: "/service-orders/{id}/executions",
+    summary: "List service executions with items by service order ID",
+    security: [{ bearerAuth: [] }],
+    request: {
+        params: z.object({ id: z.string() }),
+    },
+    responses: {
+        200: {
+            description: "Service executions with items retrieved successfully",
+            content: {
+                "application/json": {
+                    schema: z.object({
+                        success: z.boolean().openapi({ example: true }),
+                        data: z.array(serviceExecutionWithItemsSchema),
+                    }),
+                },
+            },
+        },
+        400: { $ref: "#/components/responses/missingServiceOrderIdError" },
+        401: {
+            description: "Missing, invalid or expired access token",
+            content: {
+                "application/json": {
+                    schema: errorSchema,
+                    examples: {
+                        missingAccessToken: { $ref: "#/components/examples/missingAccessToken" },
+                        invalidAccessToken: { $ref: "#/components/examples/invalidAccessToken" },
+                        accessTokenExpired: { $ref: "#/components/examples/accessTokenExpired" },
+                    },
+                },
+            },
+        },
+        404: { $ref: "#/components/responses/serviceOrderNotFoundError" },
+        500: { $ref: "#/components/responses/internalError" },
+    }
+})
+router.get("/:id/executions", checkAccessToken, serviceOrderController.listServiceExecutionWithItemsByServiceOrderId);
+
 // PATCH
 registry.registerPath({
     tags: ["Service-order"],

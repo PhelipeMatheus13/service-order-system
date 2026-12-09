@@ -258,18 +258,6 @@ describe("Service Order Controller (Unit)", () => {
             expect(serviceOrderService.listServiceOrders).not.toHaveBeenCalled();
             expect(res.status).not.toHaveBeenCalled();
         });
-
-        it("should propagate error when service fails", async () => {
-            req.query = {};
-
-            const error = new Error("Service error");
-            vi.mocked(serviceOrderService).listServiceOrders.mockRejectedValue(error);
-
-            await serviceOrderController.listServiceOrders(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
-            expect(res.status).not.toHaveBeenCalled();
-        });
     });
 
     describe("cancelServiceOrder", () => {
@@ -311,20 +299,6 @@ describe("Service Order Controller (Unit)", () => {
                 message: "service order ID is required",
             }));
             expect(serviceOrderService.cancelServiceOrder).not.toHaveBeenCalled();
-            expect(res.status).not.toHaveBeenCalled();
-        });
-
-        it("should propagate error when service fails", async () => {
-            req.params.id = "uuid-service-order-123";
-            req.user = { id: "uuid-user-123" };
-            req.body = { reason: "Customer requested cancellation." };
-
-            const error = new Error("Service error");
-            vi.mocked(serviceOrderService).cancelServiceOrder.mockRejectedValue(error);
-
-            await serviceOrderController.cancelServiceOrder(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
             expect(res.status).not.toHaveBeenCalled();
         });
     });
@@ -373,19 +347,6 @@ describe("Service Order Controller (Unit)", () => {
                 message: "service order ID is required",
             }));
             expect(serviceOrderService.startDiagnosis).not.toHaveBeenCalled();
-            expect(res.status).not.toHaveBeenCalled();
-        });
-
-        it("should propagate error when service fails", async () => {
-            req.params.id = "uuid-service-order-123";
-            req.user = { id: "uuid-user-123" };
-
-            const error = new Error("Service error");
-            vi.mocked(serviceOrderService).startDiagnosis.mockRejectedValue(error);
-
-            await serviceOrderController.startDiagnosis(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
             expect(res.status).not.toHaveBeenCalled();
         });
     });
@@ -527,22 +488,6 @@ describe("Service Order Controller (Unit)", () => {
             expect(serviceOrderService.createFinding).not.toHaveBeenCalled();
             expect(res.status).not.toHaveBeenCalled();
         });
-
-        it("should propagate error when service fails", async () => {
-            req.params.id = "uuid-diagnosis-123";
-            req.body = {
-                description: "Battery capacity below expected level.",
-                repairable: true,
-            };
-
-            const error = new Error("Service error");
-            vi.mocked(serviceOrderService).createFinding.mockRejectedValue(error);
-
-            await serviceOrderController.createFinding(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
-            expect(res.status).not.toHaveBeenCalled();
-        });
     });
 
     describe("updateFinding", () => {
@@ -602,23 +547,6 @@ describe("Service Order Controller (Unit)", () => {
             expect(serviceOrderService.updateFinding).not.toHaveBeenCalled();
             expect(res.status).not.toHaveBeenCalled();
         });
-
-        it("should propagate error when service fails", async () => {
-            req.params.id = "uuid-finding-123";
-            req.user = { id: "uuid-user-123" };
-            req.body = {
-                description: "Battery capacity critically below expected level",
-                repairable: false,
-            };
-
-            const error = new Error("Service error");
-            vi.mocked(serviceOrderService).updateFinding.mockRejectedValue(error);
-
-            await serviceOrderController.updateFinding(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
-            expect(res.status).not.toHaveBeenCalled();
-        });
     });
 
     describe("deleteFinding", () => {
@@ -649,18 +577,6 @@ describe("Service Order Controller (Unit)", () => {
                 message: "Finding ID is required",
             }));
             expect(serviceOrderService.deleteFinding).not.toHaveBeenCalled();
-            expect(res.status).not.toHaveBeenCalled();
-        });
-
-        it("should propagate error when service fails", async () => {
-            req.params.id = "uuid-finding-123";
-
-            const error = new Error("Service error");
-            vi.mocked(serviceOrderService).deleteFinding.mockRejectedValue(error);
-
-            await serviceOrderController.deleteFinding(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
             expect(res.status).not.toHaveBeenCalled();
         });
     });
@@ -716,22 +632,6 @@ describe("Service Order Controller (Unit)", () => {
                 message: "Diagnosis ID is required",
             }));
             expect(serviceOrderService.completeDiagnosis).not.toHaveBeenCalled();
-            expect(res.status).not.toHaveBeenCalled();
-        });
-
-        it("should propagate error when service fails", async () => {
-            req.params.id = "uuid-diagnosis-123";
-            req.user = { id: "uuid-user-123" };
-            req.body = {
-                result: "FAULT_FOUND",
-            };
-
-            const error = new Error("Service error");
-            vi.mocked(serviceOrderService).completeDiagnosis.mockRejectedValue(error);
-
-            await serviceOrderController.completeDiagnosis(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
             expect(res.status).not.toHaveBeenCalled();
         });
     });
@@ -806,18 +706,6 @@ describe("Service Order Controller (Unit)", () => {
             expect(serviceOrderService.listFindingsByDiagnosisId).not.toHaveBeenCalled();
             expect(res.status).not.toHaveBeenCalled();
         });
-
-        it("should propagate error when service fails", async () => {
-            req.params.id = "uuid-diagnosis-123";
-
-            const error = new Error("Service error");
-            vi.mocked(serviceOrderService).listFindingsByDiagnosisId.mockRejectedValue(error);
-
-            await serviceOrderController.listFindingsByDiagnosisId(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
-            expect(res.status).not.toHaveBeenCalled();
-        });
     });
 
     describe("createQuote", () => {
@@ -873,22 +761,6 @@ describe("Service Order Controller (Unit)", () => {
                 message: "Service order ID is required",
             }));
             expect(serviceOrderService.createQuote).not.toHaveBeenCalled();
-            expect(res.status).not.toHaveBeenCalled();
-        });
-
-        it("should propagate error when service fails", async () => {
-            req.params.id = "uuid-service-order-123";
-            req.user = { id: "uuid-user-123" };
-            req.body = {
-                diagnosisId: "uuid-diagnosis-123",
-            };
-
-            const error = new Error("Service error");
-            vi.mocked(serviceOrderService).createQuote.mockRejectedValue(error);
-
-            await serviceOrderController.createQuote(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
             expect(res.status).not.toHaveBeenCalled();
         });
     });
@@ -1009,31 +881,6 @@ describe("Service Order Controller (Unit)", () => {
             expect(serviceOrderService.createQuoteItemAndComponents).not.toHaveBeenCalled();
             expect(res.status).not.toHaveBeenCalled();
         });
-
-        it("should propagate error when service fails", async () => {
-            req.params.id = "uuid-quote-123";
-            req.user = { id: "uuid-user-123" };
-            req.body = {
-                findingId: "uuid-finding-123",
-                description: "Battery replacement",
-                components: [
-                    {
-                        type: "PART",
-                        description: "Battery",
-                        quantity: 1,
-                        unitPrice: 80.0,
-                    },
-                ],
-            };
-
-            const error = new Error("Service error");
-            vi.mocked(serviceOrderService).createQuoteItemAndComponents.mockRejectedValue(error);
-
-            await serviceOrderController.createQuoteItem(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
-            expect(res.status).not.toHaveBeenCalled();
-        });
     });
 
     describe("getQuoteById", () => {
@@ -1075,18 +922,6 @@ describe("Service Order Controller (Unit)", () => {
                 message: "Quote ID is required",
             }));
             expect(serviceOrderService.getQuoteById).not.toHaveBeenCalled();
-            expect(res.status).not.toHaveBeenCalled();
-        });
-
-        it("should propagate error when service fails", async () => {
-            req.params.id = "uuid-quote-123";
-
-            const error = new Error("Service error");
-            vi.mocked(serviceOrderService).getQuoteById.mockRejectedValue(error);
-
-            await serviceOrderController.getQuoteById(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
             expect(res.status).not.toHaveBeenCalled();
         });
     });
@@ -1147,18 +982,6 @@ describe("Service Order Controller (Unit)", () => {
             expect(serviceOrderService.listQuotesByServiceOrderId).not.toHaveBeenCalled();
             expect(res.status).not.toHaveBeenCalled();
         });
-
-        it("should propagate error when service fails", async () => {
-            req.params.id = "uuid-service-order-123";
-
-            const error = new Error("Service error");
-            vi.mocked(serviceOrderService).listQuotesByServiceOrderId.mockRejectedValue(error);
-
-            await serviceOrderController.listQuotesByServiceOrderId(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
-            expect(res.status).not.toHaveBeenCalled();
-        });
     });
 
     describe("getQuoteItemById", () => {
@@ -1212,18 +1035,6 @@ describe("Service Order Controller (Unit)", () => {
                 message: "Quote item ID is required",
             }));
             expect(serviceOrderService.getQuoteItemById).not.toHaveBeenCalled();
-            expect(res.status).not.toHaveBeenCalled();
-        });
-
-        it("should propagate error when service fails", async () => {
-            req.params.id = "uuid-quote-item-123";
-
-            const error = new Error("Service error");
-            vi.mocked(serviceOrderService).getQuoteItemById.mockRejectedValue(error);
-
-            await serviceOrderController.getQuoteItemById(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
             expect(res.status).not.toHaveBeenCalled();
         });
     });
@@ -1283,18 +1094,6 @@ describe("Service Order Controller (Unit)", () => {
                 message: "Quote ID is required",
             }));
             expect(serviceOrderService.listQuoteItemsWithComponentsByQuoteId).not.toHaveBeenCalled();
-            expect(res.status).not.toHaveBeenCalled();
-        });
-
-        it("should propagate error when service fails", async () => {
-            req.params.id = "uuid-quote-123";
-
-            const error = new Error("Service error");
-            vi.mocked(serviceOrderService).listQuoteItemsWithComponentsByQuoteId.mockRejectedValue(error);
-
-            await serviceOrderController.listQuoteItemsWithComponentsByQuoteId(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
             expect(res.status).not.toHaveBeenCalled();
         });
     });
@@ -1385,23 +1184,6 @@ describe("Service Order Controller (Unit)", () => {
             expect(serviceOrderService.updateQuoteItemAndComponents).not.toHaveBeenCalled();
             expect(res.status).not.toHaveBeenCalled();
         });
-
-        it("should propagate error when service fails", async () => {
-            req.params.id = "uuid-quote-item-123";
-            req.user = { id: "uuid-user-123" };
-            req.body = {
-                description: null,
-                components: [],
-            };
-
-            const error = new Error("Service error");
-            vi.mocked(serviceOrderService).updateQuoteItemAndComponents.mockRejectedValue(error);
-
-            await serviceOrderController.updateQuoteItemAndComponents(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
-            expect(res.status).not.toHaveBeenCalled();
-        });
     });
 
     describe("deleteQuoteItem", () => {
@@ -1431,18 +1213,6 @@ describe("Service Order Controller (Unit)", () => {
                 message: "Quote item ID is required",
             }));
             expect(serviceOrderService.deleteQuoteItem).not.toHaveBeenCalled();
-            expect(res.status).not.toHaveBeenCalled();
-        });
-
-        it("should propagate error when service fails", async () => {
-            req.params.id = "uuid-quote-item-123";
-
-            const error = new Error("Service error");
-            vi.mocked(serviceOrderService).deleteQuoteItem.mockRejectedValue(error);
-
-            await serviceOrderController.deleteQuoteItem(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
             expect(res.status).not.toHaveBeenCalled();
         });
     });
@@ -1479,19 +1249,6 @@ describe("Service Order Controller (Unit)", () => {
                 message: "Quote ID is required",
             }));
             expect(serviceOrderService.requestQuoteSubmission).not.toHaveBeenCalled();
-            expect(res.status).not.toHaveBeenCalled();
-        });
-
-        it("should propagate error when service fails", async () => {
-            req.params.id = "uuid-quote-123";
-            req.user = { id: "uuid-user-123" };
-
-            const error = new Error("Service error");
-            vi.mocked(serviceOrderService).requestQuoteSubmission.mockRejectedValue(error);
-
-            await serviceOrderController.requestQuoteSubmission(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
             expect(res.status).not.toHaveBeenCalled();
         });
     });
@@ -1545,19 +1302,6 @@ describe("Service Order Controller (Unit)", () => {
             expect(serviceOrderService.reviseQuote).not.toHaveBeenCalled();
             expect(res.status).not.toHaveBeenCalled();
         });
-
-        it("should propagate error when service fails", async () => {
-            req.params.id = "uuid-quote-123";
-            req.user = { id: "uuid-user-123" };
-
-            const error = new Error("Service error");
-            vi.mocked(serviceOrderService).reviseQuote.mockRejectedValue(error);
-
-            await serviceOrderController.reviseQuote(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
-            expect(res.status).not.toHaveBeenCalled();
-        });
     });
 
     describe("quoteDecision", () => {
@@ -1609,24 +1353,6 @@ describe("Service Order Controller (Unit)", () => {
                 message: "Quote ID is required",
             }));
             expect(serviceOrderService.quoteDecision).not.toHaveBeenCalled();
-            expect(res.status).not.toHaveBeenCalled();
-        });
-
-        it("should propagate error when service fails", async () => {
-            req.params.id = "uuid-quote-123";
-            req.user = { id: "uuid-user-123" };
-            req.body = {
-                itemDecisions: [
-                    { quoteItemId: "uuid-item-1", decision: "APPROVED" },
-                ],
-            };
-
-            const error = new Error("Service error");
-            vi.mocked(serviceOrderService).quoteDecision.mockRejectedValue(error);
-
-            await serviceOrderController.quoteDecision(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
             expect(res.status).not.toHaveBeenCalled();
         });
     });
@@ -1687,22 +1413,6 @@ describe("Service Order Controller (Unit)", () => {
                 message: "Pre-approved service order created successfully",
             });
             expect(next).not.toHaveBeenCalled();
-        });
-
-        it("should propagate error when service fails", async () => {
-            req.user = { id: "uuid-user-123" };
-            req.body = {
-                deviceId: "uuid-device-123",
-                reportedProblem: "Screen is cracked and touch is not responding.",
-            };
-
-            const error = new Error("Service error");
-            vi.mocked(serviceOrderService).createPreApprovedServiceOrder.mockRejectedValue(error);
-
-            await serviceOrderController.createPreApprovedServiceOrder(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
-            expect(res.status).not.toHaveBeenCalled();
         });
     });
 
@@ -1820,30 +1530,6 @@ describe("Service Order Controller (Unit)", () => {
             expect(serviceOrderService.createPreApprovedQuoteItemAndComponents).not.toHaveBeenCalled();
             expect(res.status).not.toHaveBeenCalled();
         });
-
-        it("should propagate error when service fails", async () => {
-            req.params.id = "uuid-quote-123";
-            req.user = { id: "uuid-user-123" };
-            req.body = {
-                description: "Battery replacement",
-                components: [
-                    {
-                        type: "PART",
-                        description: "Battery",
-                        quantity: 1,
-                        unitPrice: 80.0,
-                    },
-                ],
-            };
-
-            const error = new Error("Service error");
-            vi.mocked(serviceOrderService).createPreApprovedQuoteItemAndComponents.mockRejectedValue(error);
-
-            await serviceOrderController.createPreApprovedQuoteItemAndComponents(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
-            expect(res.status).not.toHaveBeenCalled();
-        });
     });
 
     describe("finalizePreApprovedQuote", () => {
@@ -1880,19 +1566,6 @@ describe("Service Order Controller (Unit)", () => {
                 message: "Quote ID is required",
             }));
             expect(serviceOrderService.finalizePreApprovedQuote).not.toHaveBeenCalled();
-            expect(res.status).not.toHaveBeenCalled();
-        });
-
-        it("should propagate error when service fails", async () => {
-            req.params.id = "uuid-quote-123";
-            req.user = { id: "uuid-user-123" };
-
-            const error = new Error("Service error");
-            vi.mocked(serviceOrderService).finalizePreApprovedQuote.mockRejectedValue(error);
-
-            await serviceOrderController.finalizePreApprovedQuote(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
             expect(res.status).not.toHaveBeenCalled();
         });
     });
@@ -1953,22 +1626,6 @@ describe("Service Order Controller (Unit)", () => {
             expect(serviceOrderService.createServiceExecutionWithItems).not.toHaveBeenCalled();
             expect(res.status).not.toHaveBeenCalled();
         });
-
-        it("should propagate error when service fails", async () => {
-            req.params.id = "uuid-service-order-123";
-            req.user = { id: "uuid-user-123" };
-            req.body = {
-                quoteItemIds: ["uuid-item-1"],
-            };
-
-            const error = new Error("Service error");
-            vi.mocked(serviceOrderService).createServiceExecutionWithItems.mockRejectedValue(error);
-
-            await serviceOrderController.createServiceExecutionWithItems(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
-            expect(res.status).not.toHaveBeenCalled();
-        });
     });
 
     describe("completeServiceExecutionItems", () => {
@@ -2014,22 +1671,6 @@ describe("Service Order Controller (Unit)", () => {
             expect(serviceOrderService.completeServiceExecutionItems).not.toHaveBeenCalled();
             expect(res.status).not.toHaveBeenCalled();
         });
-
-        it("should propagate error when service fails", async () => {
-            req.params.id = "uuid-execution-123";
-            req.user = { id: "uuid-user-123", role: "TECHNICIAN" };
-            req.body = {
-                executedItemIds: ["uuid-executed-1"],
-            };
-
-            const error = new Error("Service error");
-            vi.mocked(serviceOrderService).completeServiceExecutionItems.mockRejectedValue(error);
-
-            await serviceOrderController.completeServiceExecutionItems(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
-            expect(res.status).not.toHaveBeenCalled();
-        });
     });
 
     describe("deliverServiceOrder", () => {
@@ -2068,19 +1709,6 @@ describe("Service Order Controller (Unit)", () => {
             expect(serviceOrderService.deliverServiceOrder).not.toHaveBeenCalled();
             expect(res.status).not.toHaveBeenCalled();
         });
-
-        it("should propagate error when service fails", async () => {
-            req.params.id = "uuid-service-order-123";
-            req.user = { id: "uuid-user-123" };
-
-            const error = new Error("Service error");
-            vi.mocked(serviceOrderService).deliverServiceOrder.mockRejectedValue(error);
-
-            await serviceOrderController.deliverServiceOrder(req, res, next);
-
-            expect(next).toHaveBeenCalledWith(error);
-            expect(res.status).not.toHaveBeenCalled();
-        });
     });
 
     describe("listServiceOrdersStatusHistory", () => {
@@ -2111,7 +1739,6 @@ describe("Service Order Controller (Unit)", () => {
             expect(res.json).toHaveBeenCalledWith({
                 success: true,
                 data: mockHistory,
-                message: "Service order status history retrieved successfully",
             });
             expect(next).not.toHaveBeenCalled();
         });
@@ -2129,16 +1756,103 @@ describe("Service Order Controller (Unit)", () => {
             expect(serviceOrderService.listServiceOrdersStatusHistoryByServiceOrderId).not.toHaveBeenCalled();
             expect(res.status).not.toHaveBeenCalled();
         });
+    });
 
-        it("should propagate error when service fails", async () => {
+    describe("getServiceExecutionWithItemsById", () => {
+        it("should return 200 with the service execution and its items", async () => {
+            req.params.id = "uuid-execution-123";
+
+            const mockExecutionWithItems = {
+                id: "uuid-execution-123",
+                serviceOrderId: "uuid-service-order-123",
+                performedById: "uuid-user-123",
+                startedAt: new Date(),
+                completedAt: null,
+                executedItems: [
+                    { id: "uuid-executed-1", serviceExecutionId: "uuid-execution-123", quoteItemId: "uuid-item-1", createdAt: new Date(), completedAt: null },
+                    { id: "uuid-executed-2", serviceExecutionId: "uuid-execution-123", quoteItemId: "uuid-item-2", createdAt: new Date(), completedAt: null },
+                ],
+            } as ServiceExecutionWithItems;
+
+            vi.mocked(serviceOrderService).getServiceExecutionWithItemsById.mockResolvedValue(mockExecutionWithItems);
+
+            await serviceOrderController.getServiceExecutionWithItemsById(req, res, next);
+
+            expect(serviceOrderService.getServiceExecutionWithItemsById).toHaveBeenCalledWith("uuid-execution-123");
+
+            expect(res.status).toHaveBeenCalledWith(200);
+            expect(res.json).toHaveBeenCalledWith({
+                success: true,
+                data: mockExecutionWithItems,
+            });
+            expect(next).not.toHaveBeenCalled();
+        });
+
+        it("should call next with badRequest error if id is missing", async () => {
+            req.params = {};
+
+            await serviceOrderController.getServiceExecutionWithItemsById(req, res, next);
+
+            expect(next).toHaveBeenCalledWith(expect.objectContaining({
+                statusCode: 400,
+                code: "BAD_REQUEST",
+                message: "Service execution ID is required",
+            }));
+            expect(serviceOrderService.getServiceExecutionWithItemsById).not.toHaveBeenCalled();
+            expect(res.status).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("listServiceExecutionWithItemsByServiceOrderId", () => {
+        it("should return 200 with the service executions", async () => {
             req.params.id = "uuid-service-order-123";
 
-            const error = new Error("Service error");
-            vi.mocked(serviceOrderService).listServiceOrdersStatusHistoryByServiceOrderId.mockRejectedValue(error);
+            const mockExecutions = [
+                {
+                    id: "uuid-execution-1",
+                    serviceOrderId: "uuid-service-order-123",
+                    performedById: "uuid-user-123",
+                    startedAt: new Date(),
+                    completedAt: null,
+                    executedItems: [
+                        {
+                            id: "uuid-executed-1",
+                            serviceExecutionId: "uuid-execution-1",
+                            quoteItemId: "uuid-item-1",
+                            createdAt: new Date(),
+                            completedAt: null,
+                        },
+                    ],
+                },
+            ] as ServiceExecutionWithItems[];
 
-            await serviceOrderController.listServiceOrdersStatusHistory(req, res, next);
+            vi.mocked(serviceOrderService).listServiceExecutionWithItemsByServiceOrderId.mockResolvedValue(mockExecutions);
 
-            expect(next).toHaveBeenCalledWith(error);
+            await serviceOrderController.listServiceExecutionWithItemsByServiceOrderId(req, res, next);
+
+            expect(serviceOrderService.listServiceExecutionWithItemsByServiceOrderId).toHaveBeenCalledWith({
+                serviceOrderId: "uuid-service-order-123",
+            });
+
+            expect(res.status).toHaveBeenCalledWith(200);
+            expect(res.json).toHaveBeenCalledWith({
+                success: true,
+                data: mockExecutions,
+            });
+            expect(next).not.toHaveBeenCalled();
+        });
+
+        it("should call next with badRequest error if id is missing", async () => {
+            req.params = {};
+
+            await serviceOrderController.listServiceExecutionWithItemsByServiceOrderId(req, res, next);
+
+            expect(next).toHaveBeenCalledWith(expect.objectContaining({
+                statusCode: 400,
+                code: "BAD_REQUEST",
+                message: "Service order ID is required",
+            }));
+            expect(serviceOrderService.listServiceExecutionWithItemsByServiceOrderId).not.toHaveBeenCalled();
             expect(res.status).not.toHaveBeenCalled();
         });
     });

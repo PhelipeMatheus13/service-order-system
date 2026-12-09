@@ -32,7 +32,8 @@ import {
     CompleteServiceExecutionItemsInput,
     DeliverServiceOrderInput,
     ServiceOrderStatusHistoryRecord,
-    ListServiceOrdersStatusHistoryByServiceOrderId,
+    ListServiceOrdersStatusHistoryByServiceOrderIdInput,
+    ListServiceExecutionWithItemsByServiceOrderIdInput,
 } from "../../../../src/modules/service-order/service-order.types.js";
 // (shared)
 import { getPrisma } from "../../../../src/shared/config/database.js";
@@ -4514,7 +4515,7 @@ describe("Service Order Service (Unit)", () => {
     });
 
     describe("listServiceOrdersStatusHistoryByServiceOrderId", () => {
-        const validInput: ListServiceOrdersStatusHistoryByServiceOrderId = {
+        const validInput: ListServiceOrdersStatusHistoryByServiceOrderIdInput = {
             serviceOrderId: "uuid-service-order-123",
         };
 
@@ -4600,6 +4601,144 @@ describe("Service Order Service (Unit)", () => {
             vi.mocked(serviceOrderRepository.listServiceOrdersStatusHistoryByServiceOrderId).mockResolvedValue([]);
 
             const result = await serviceOrderService.listServiceOrdersStatusHistoryByServiceOrderId(validInput);
+
+            expect(result).toEqual([]);
+        });
+    });
+
+    describe("getServiceExecutionWithItemsById", () => {
+        const serviceExecutionId = "uuid-execution-123";
+
+        const mockExecution = {
+            id: serviceExecutionId,
+            serviceOrderId: "uuid-service-order-123",
+            performedById: "uuid-user-123",
+            startedAt: new Date(),
+            completedAt: null,
+            executedItems: [
+                {
+                    id: "uuid-executed-1",
+                    serviceExecutionId,
+                    quoteItemId: "uuid-item-1",
+                    createdAt: new Date(),
+                    completedAt: null,
+                },
+            ],
+        } as ServiceExecutionWithItems;
+
+        it("should throw if serviceOrderRepository.findServiceExecutionWithItemsById fails", async () => {
+            const error = new Error("fake error");
+            vi.mocked(serviceOrderRepository.findServiceExecutionWithItemsById).mockRejectedValue(error);
+
+            await expect(serviceOrderService.getServiceExecutionWithItemsById(serviceExecutionId))
+                .rejects.toThrow(error);
+        });
+
+        it("should throw NOT_FOUND if service execution does not exist", async () => {
+            vi.mocked(serviceOrderRepository.findServiceExecutionWithItemsById).mockResolvedValue(null);
+
+            await expect(serviceOrderService.getServiceExecutionWithItemsById(serviceExecutionId))
+                .rejects.toMatchObject({
+                    statusCode: 404,
+                    message: "Service execution not found",
+                });
+        });
+
+        it("should return the service execution with its executed items", async () => {
+            vi.mocked(serviceOrderRepository.findServiceExecutionWithItemsById).mockResolvedValue(mockExecution);
+
+            const result = await serviceOrderService.getServiceExecutionWithItemsById(serviceExecutionId);
+
+            expect(serviceOrderRepository.findServiceExecutionWithItemsById).toHaveBeenCalledWith(serviceExecutionId);
+            expect(result).toBe(mockExecution);
+        });
+    });
+
+    describe("listServiceExecutionWithItemsByServiceOrderId", () => {
+        const validInput: ListServiceExecutionWithItemsByServiceOrderIdInput = {
+            serviceOrderId: "uuid-service-order-123",
+        };
+
+        const mockServiceOrderRecord = {
+            id: validInput.serviceOrderId,
+            customerId: "uuid-customer-123",
+            deviceId: "uuid-device-123",
+            reportedProblem: "Screen is cracked and touch is not responding.",
+            status: "IN_MAINTENANCE",
+            createdById: "uuid-user-123",
+            cancelledAt: null,
+            cancelReason: null,
+            finishedAt: null,
+            createdAt: new Date(),
+            updatedAt: null,
+        } as ServiceOrderRecord;
+
+        const mockExecutions = [
+            {
+                id: "uuid-execution-1",
+                serviceOrderId: validInput.serviceOrderId,
+                performedById: "uuid-user-123",
+                startedAt: new Date("2026-01-01T10:00:00Z"),
+                completedAt: null,
+                executedItems: [
+                    {
+                        id: "uuid-executed-1",
+                        serviceExecutionId: "uuid-execution-1",
+                        quoteItemId: "uuid-item-1",
+                        createdAt: new Date(),
+                        completedAt: null,
+                    },
+                ],
+            },
+        ] as ServiceExecutionWithItems[];
+
+        it("should throw if serviceOrderRepository.findById fails", async () => {
+            const error = new Error("fake error");
+            vi.mocked(serviceOrderRepository.findById).mockRejectedValue(error);
+
+            await expect(serviceOrderService.listServiceExecutionWithItemsByServiceOrderId(validInput))
+                .rejects.toThrow(error);
+
+            expect(serviceOrderRepository.listServiceExecutionWithItemsByServiceOrderId).not.toHaveBeenCalled();
+        });
+
+        it("should throw NOT_FOUND if service order does not exist", async () => {
+            vi.mocked(serviceOrderRepository.findById).mockResolvedValue(null);
+
+            await expect(serviceOrderService.listServiceExecutionWithItemsByServiceOrderId(validInput))
+                .rejects.toMatchObject({
+                    statusCode: 404,
+                    message: "Service order not found",
+                });
+
+            expect(serviceOrderRepository.listServiceExecutionWithItemsByServiceOrderId).not.toHaveBeenCalled();
+        });
+
+        it("should throw if serviceOrderRepository.listServiceExecutionWithItemsByServiceOrderId fails", async () => {
+            const error = new Error("fake error");
+            vi.mocked(serviceOrderRepository.findById).mockResolvedValue(mockServiceOrderRecord);
+            vi.mocked(serviceOrderRepository.listServiceExecutionWithItemsByServiceOrderId).mockRejectedValue(error);
+
+            await expect(serviceOrderService.listServiceExecutionWithItemsByServiceOrderId(validInput))
+                .rejects.toThrow(error);
+        });
+
+        it("should return the executions when the service order exists", async () => {
+            vi.mocked(serviceOrderRepository.findById).mockResolvedValue(mockServiceOrderRecord);
+            vi.mocked(serviceOrderRepository.listServiceExecutionWithItemsByServiceOrderId).mockResolvedValue(mockExecutions);
+
+            const result = await serviceOrderService.listServiceExecutionWithItemsByServiceOrderId(validInput);
+
+            expect(serviceOrderRepository.findById).toHaveBeenCalledWith(validInput.serviceOrderId);
+            expect(serviceOrderRepository.listServiceExecutionWithItemsByServiceOrderId).toHaveBeenCalledWith(validInput);
+            expect(result).toBe(mockExecutions);
+        });
+
+        it("should return an empty array when the service order exists but has no executions", async () => {
+            vi.mocked(serviceOrderRepository.findById).mockResolvedValue(mockServiceOrderRecord);
+            vi.mocked(serviceOrderRepository.listServiceExecutionWithItemsByServiceOrderId).mockResolvedValue([]);
+
+            const result = await serviceOrderService.listServiceExecutionWithItemsByServiceOrderId(validInput);
 
             expect(result).toEqual([]);
         });

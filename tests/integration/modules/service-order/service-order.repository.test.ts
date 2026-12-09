@@ -4877,6 +4877,80 @@ describe("Service Order Repository (Integration)", () => {
             });
         });
 
+        describe("listServiceExecutionWithItemsByServiceOrderId", () => {
+            it("should return an empty array when the service order has no executions", async () => {
+                const { serviceOrder } = await new ServiceOrderBuilder(prisma)
+                    .withUser({ role: "TECHNICIAN" })
+                    .withCustomer()
+                    .withDevice()
+                    .withServiceOrder({ status: "IN_MAINTENANCE" })
+                    .build();
+
+                const result = await serviceOrderRepository.listServiceExecutionWithItemsByServiceOrderId({
+                    serviceOrderId: serviceOrder!.id,
+                });
+
+                expect(result).toEqual([]);
+            });
+
+            it("should return executions with their executed items ordered by startedAt ascending", async () => {
+                // Builder covers the base chain (user/customer/device/SO/quote/quoteItems).
+                // The two executions are created directly because startedAt ordering is
+                // the point of this test, and the builder's ServiceExecutionOptions does
+                // not expose startedAt (DB defaults to now()).
+                const { user, serviceOrder, quoteItems } = await new ServiceOrderBuilder(prisma)
+                    .withUser({ role: "TECHNICIAN" })
+                    .withCustomer()
+                    .withDevice()
+                    .withServiceOrder({ status: "IN_MAINTENANCE" })
+                    .withQuote({
+                        status: "DECIDED",
+                        submittedAt: new Date(),
+                        respondedAt: new Date(),
+                    })
+                    .withQuoteItem({ description: "Battery replacement", decision: "APPROVED" })
+                    .withQuoteItem({ description: "Screen replacement", decision: "APPROVED" })
+                    .build();
+
+                const now = new Date();
+
+                // Insert newer first, older second — forces orderBy to actually sort.
+                const newerExecution = await prisma.serviceExecution.create({
+                    data: {
+                        serviceOrderId: serviceOrder!.id,
+                        performedById: user.id,
+                        startedAt: new Date(now.getTime() + 60 * 60 * 1000),
+                        executedItems: {
+                            create: [{ quoteItemId: quoteItems[1]!.id }],
+                        },
+                    },
+                });
+
+                const olderExecution = await prisma.serviceExecution.create({
+                    data: {
+                        serviceOrderId: serviceOrder!.id,
+                        performedById: user.id,
+                        startedAt: now,
+                        executedItems: {
+                            create: [{ quoteItemId: quoteItems[0]!.id }],
+                        },
+                    },
+                });
+
+                const result = await serviceOrderRepository.listServiceExecutionWithItemsByServiceOrderId({
+                    serviceOrderId: serviceOrder!.id,
+                });
+
+                expect(result).toHaveLength(2);
+                expect(result[0].id).toBe(olderExecution.id);
+                expect(result[0].executedItems).toHaveLength(1);
+                expect(result[0].executedItems[0].quoteItemId).toBe(quoteItems[0]!.id);
+                expect(result[1].id).toBe(newerExecution.id);
+                expect(result[1].executedItems).toHaveLength(1);
+                expect(result[1].executedItems[0].quoteItemId).toBe(quoteItems[1]!.id);
+            });
+        });
+
         describe("listServiceOrdersStatusHistoryByServiceOrderId", () => {
             it("should return the status history ordered by creation date ascending", async () => {
                 const { user, serviceOrder } = await new ServiceOrderBuilder(prisma)
