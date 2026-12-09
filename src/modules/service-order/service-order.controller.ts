@@ -25,9 +25,9 @@ const getServiceOrderById = asyncHandler(async (req, res) => {
 });
 
 const listServiceOrders = asyncHandler(async (req, res) => {
-    const limit = req.query.limit? Number(req.query.limit): null;
-    const customerId = req.query.customerId? String(req.query.customerId): null;    
-    const deviceId = req.query.deviceId? String(req.query.deviceId): null;
+    const limit = req.query.limit ? Number(req.query.limit) : null;
+    const customerId = req.query.customerId ? String(req.query.customerId) : null;
+    const deviceId = req.query.deviceId ? String(req.query.deviceId) : null;
 
     // allows receiving multiple statuses
     let statuses: ServiceOrderStatus[] | null = null;
@@ -49,7 +49,7 @@ const listServiceOrders = asyncHandler(async (req, res) => {
     }
 
     const serviceOrders = await serviceOrderService.listServiceOrders({
-        options: { limit, customerId, deviceId, statuses},
+        options: { limit, customerId, deviceId, statuses },
     });
 
     res.status(200).json({
@@ -96,6 +96,16 @@ const getDiagnosisById = asyncHandler(async (req, res) => {
         data: diagnosis,
     });
 });
+
+const getDiagnosisByServiceOrderId = asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    if (!id) throw badRequest({ message: "Service order ID is required" });
+    const diagnosis = await serviceOrderService.getDiagnosisByServiceOrderId(String(id));
+    res.status(200).json({
+        success: true,
+        data: diagnosis,
+    });
+})
 
 const createFinding = asyncHandler(async (req, res) => {
     const { id } = req.params;
@@ -383,6 +393,7 @@ export default {
     cancelServiceOrder,
     startDiagnosis,
     getDiagnosisById,
+    getDiagnosisByServiceOrderId,
     createFinding,
     updateFinding,
     deleteFinding,

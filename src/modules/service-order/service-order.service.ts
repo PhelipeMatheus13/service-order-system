@@ -212,6 +212,16 @@ const getDiagnosisById = async (id: string): Promise<DiagnosisRecord> => {
     return diagnosis;
 };
 
+const getDiagnosisByServiceOrderId = async (serviceOrderId: string): Promise<DiagnosisRecord> => {
+    const serviceOrder = await serviceOrderRepository.findById(serviceOrderId);
+    if (!serviceOrder) throw notFound({ message: "Service order not found" });
+
+    const diagnosis = await serviceOrderRepository.findDiagnosisByServiceOrderId(serviceOrderId);
+    if (!diagnosis) throw notFound({ message: "Diagnosis not found" });
+
+    return diagnosis;
+};
+
 const createFinding = async (input: CreateFindingInput): Promise<FindingRecord> => {
     const diagnosis = await serviceOrderRepository.findDiagnosisById(input.diagnosisId);
     if (!diagnosis) {
@@ -1178,6 +1188,7 @@ export default {
     cancelServiceOrder,
     startDiagnosis,
     getDiagnosisById,
+    getDiagnosisByServiceOrderId,
     createFinding,
     updateFinding,
     deleteFinding,

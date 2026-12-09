@@ -431,6 +431,47 @@ describe("Service Order Controller (Unit)", () => {
         });
     });
 
+    describe("getDiagnosisByServiceOrderId", () => {
+        it("should return 200 with diagnosis data", async () => {
+            req.params.id = "uuid-service-order-123";
+
+            const mockDiagnosisRecord = {
+                id: "uuid-diagnosis-123",
+                serviceOrderId: "uuid-service-order-123",
+                createdById: "uuid-user-123",
+                result: null,
+                completedById: null,
+                completedAt: null,
+                createdAt: new Date(),
+            } as DiagnosisRecord;
+
+            vi.mocked(serviceOrderService).getDiagnosisByServiceOrderId.mockResolvedValue(mockDiagnosisRecord);
+
+            await serviceOrderController.getDiagnosisByServiceOrderId(req, res, next);
+
+            expect(serviceOrderService.getDiagnosisByServiceOrderId).toHaveBeenCalledWith("uuid-service-order-123");
+            expect(res.status).toHaveBeenCalledWith(200);
+            expect(res.json).toHaveBeenCalledWith({
+                success: true,
+                data: mockDiagnosisRecord,
+            });
+            expect(next).not.toHaveBeenCalled();
+        });
+
+        it("should call next with badRequest error if id is missing", async () => {
+            req.params = {};
+
+            await serviceOrderController.getDiagnosisByServiceOrderId(req, res, next);
+
+            expect(next).toHaveBeenCalledWith(expect.objectContaining({
+                statusCode: 400,
+                message: "Service order ID is required",
+            }));
+            expect(serviceOrderService.getDiagnosisByServiceOrderId).not.toHaveBeenCalled();
+            expect(res.status).not.toHaveBeenCalled();
+        });
+    });
+
     describe("createFinding", () => {
         it("should return 201 on successful finding creation", async () => {
             req.params.id = "uuid-diagnosis-123";

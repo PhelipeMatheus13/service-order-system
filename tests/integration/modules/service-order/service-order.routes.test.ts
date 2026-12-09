@@ -1015,6 +1015,32 @@ describe("Service Order Routes (Integration)", () => {
         });
     });
 
+    describe("GET /service-orders/:id/diagnoses", () => {
+        it("should return the diagnosis for the service order", async () => {
+            const { user, serviceOrder } = await new ServiceOrderBuilder(prisma)
+                .withUser({ role: "TECHNICIAN" })
+                .withCustomer()
+                .withDevice()
+                .withServiceOrder({ status: "IN_DIAGNOSIS" })
+                .withDiagnosis()
+                .build();
+
+            const accessToken = generateAccessToken(user.id, "TECHNICIAN");
+
+            const res = await request(app)
+                .get(`/service-orders/${serviceOrder!.id}/diagnoses`)
+                .set("Authorization", `Bearer ${accessToken}`);
+
+            expect(res.statusCode).toBe(200);
+            expect(res.body.success).toBe(true);
+            expect(res.body.data).toBeTruthy();
+            expect(res.body.data.serviceOrderId).toBe(serviceOrder!.id);
+            expect(res.body.data.createdById).toBe(user.id);
+            expect(res.body.data.result).toBeNull();
+            expect(res.body.data.completedAt).toBeNull();
+        });
+    });
+
     describe("GET /service-orders/diagnoses/:id/findings", () => {
         let userId: string;
         let diagnosisId: string;
