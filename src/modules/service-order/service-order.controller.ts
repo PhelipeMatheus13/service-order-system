@@ -395,6 +395,18 @@ const getServiceExecutionWithItemsById = asyncHandler(async (req, res) => {
     });
 });
 
+const listServiceExecutionWithItemsByServiceOrderId = asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    if (!id) throw badRequest({ message: "Service order ID is required" });
+    const serviceExecutionWithItems = await serviceOrderService.listServiceExecutionWithItemsByServiceOrderId({
+        serviceOrderId: String(id),
+    });
+    res.status(200).json({
+        success: true,
+        data: serviceExecutionWithItems,
+    });
+});
+
 export default {
     createServiceOrder,
     getServiceOrderById,
@@ -427,4 +439,5 @@ export default {
     deliverServiceOrder,
     listServiceOrdersStatusHistory,
     getServiceExecutionWithItemsById,
+    listServiceExecutionWithItemsByServiceOrderId,
 };
